@@ -38,3 +38,11 @@ venv/
 *.swp
 
 ~$*
+
+# LaTeX build artifacts
+*.aux
+*.nav
+*.out
+*.snm
+*.toc
+*.synctex.gz

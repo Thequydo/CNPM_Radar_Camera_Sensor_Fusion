@@ -28,23 +28,26 @@
 \usepackage{fancyvrb}
 \usepackage[many]{tcolorbox}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta, positioning, calc, patterns, shapes.geometric}
+\usetikzlibrary{arrows.meta, positioning, calc, patterns, shapes.geometric, shapes.misc, backgrounds}
 
 \graphicspath{{figures/}{./}}
 
 % ==============================================================================
-% Bảng màu chuẩn Khoa Điện tử (ĐHBK - ĐHĐN)
+% Bảng màu chuẩn Khoa Điện tử & Trí tuệ Nhân tạo (ĐHBK - ĐHĐN)
 % ==============================================================================
 \definecolor{FacultyNavy}{RGB}{0, 0, 76}        % Xanh Navy chuẩn slide Khoa (#00004C)
 \definecolor{FacultyYellow}{RGB}{255, 191, 0}    % Vàng chuẩn slide Khoa (#FFBF00)
 \definecolor{DarkMain}{RGB}{20, 20, 20}         % Màu đen viền khung & tiêu đề (#141414)
 \definecolor{NavyDark}{RGB}{0, 0, 76}           % Đồng bộ Navy chuẩn
 \definecolor{TealAccent}{RGB}{255, 191, 0}      % Điểm nhấn vàng chuẩn
-\definecolor{BoxMain}{RGB}{225, 228, 233}       % Màu khối sơ đồ TikZ
+\definecolor{BoxMain}{RGB}{235, 238, 242}       % Màu khối sơ đồ TikZ
 \definecolor{BoxSub}{RGB}{246, 247, 249}        % Màu khối sơ đồ phụ
 \definecolor{CodeBg}{RGB}{247, 248, 250}        % Màu nền khối mã nguồn
 \definecolor{TextDark}{RGB}{20, 20, 20}         % Màu chữ nội dung
-\definecolor{TextMuted}{RGB}{100, 102, 108}     % Màu chú thích / thứ cấp
+\definecolor{TextMuted}{RGB}{95, 98, 105}       % Màu chú thích / thứ cấp
+\definecolor{AlertRed}{RGB}{185, 28, 28}        % Đỏ cảnh báo mức 3
+\definecolor{AlertOrange}{RGB}{217, 119, 6}     % Cam cảnh báo mức 2
+\definecolor{AlertGreen}{RGB}{22, 101, 52}      % Xanh an toàn
 
 % ==============================================================================
 % Cấu hình giao diện Beamer
@@ -68,7 +71,7 @@
 \setbeamertemplate{enumerate item}{\textbf{\color{DarkMain}\insertenumlabel.}}
 
 % ==============================================================================
-% Header Widget chuẩn Khoa Điện tử (ĐHBK ĐHĐN)
+% Header Widget chuẩn Khoa Điện tử & Trí tuệ Nhân tạo (ĐHBK ĐHĐN)
 % ==============================================================================
 \setbeamertemplate{frametitle}{%
   \begin{tikzpicture}[remember picture, overlay]
@@ -125,8 +128,8 @@
     rounded corners=2.2pt,
     draw=DarkMain,
     line width=0.9pt,
-    fill=BoxMain,
-    minimum height=0.75cm,
+    fill=white,
+    minimum height=0.65cm,
     align=center,
     font=\small\bfseries,
     text=TextDark
@@ -135,17 +138,23 @@
     rectangle,
     rounded corners=2.2pt,
     draw=DarkMain,
-    line width=0.9pt,
-    fill=BoxSub,
-    minimum height=0.75cm,
+    line width=0.85pt,
+    fill=white,
+    minimum height=0.65cm,
     align=center,
     font=\small,
     text=TextDark
   },
   flowarrow/.style={
-    -{Stealth[length=2.3mm, width=1.7mm]},
+    -{Stealth[length=2.2mm, width=1.6mm]},
     draw=DarkMain,
     line width=0.95pt
+  },
+  dasharrow/.style={
+    -{Stealth[length=2.2mm, width=1.6mm]},
+    draw=DarkMain,
+    line width=0.9pt,
+    dashed
   }
 }
 
@@ -199,7 +208,7 @@
       KHOA ĐIỆN TỬ VÀ TRÍ TUỆ NHÂN TẠO
     };
 
-    % 7. Tiêu đề báo cáo tiến độ
+    % 7. Tiêu đề báo cáo
     \node[anchor=north west, text=white!95, font=\fontsize{10.0pt}{13.0pt}\selectfont\bfseries] 
       at ([shift={(1.0cm, -2.15cm)}]current page.north west) {
       BÁO CÁO TIẾN ĐỘ LẦN 2 --- HỌC PHẦN: CÔNG NGHỆ PHẦN MỀM
@@ -210,9 +219,9 @@
       ([shift={(1.0cm, -2.75cm)}]current page.north west) -- ([shift={(10.8cm, -2.75cm)}]current page.north west);
 
     % 9. Tên đề tài chính
-    \node[anchor=north west, text=FacultyYellow, font=\fontsize{15.0pt}{20.5pt}\selectfont\bfseries, text width=10.5cm] 
-      at ([shift={(1.0cm, -3.30cm)}]current page.north west) {
-      HỆ THỐNG GIÁM SÁT GIAO THÔNG VÀ CẢNH BÁO VA CHẠM DỰA TRÊN DUNG HỢP RADAR VÀ CAMERA
+    \node[anchor=north west, text=FacultyYellow, font=\fontsize{14.5pt}{19.5pt}\selectfont\bfseries, text width=10.5cm] 
+      at ([shift={(1.0cm, -3.25cm)}]current page.north west) {
+      HỆ THỐNG GIÁM SÁT GIAO THÔNG VÀ CẢNH BÁO VA CHẠM THỜI GIAN THỰC (RADAR 24GHz \& CAMERA SENSOR FUSION)
     };
 
     % 10. Thông tin Giảng viên & Sinh viên
@@ -239,49 +248,49 @@
 % ------------------------------------------------------------------------------
 % SLIDE 2: PHÂN CÔNG NHIỆM VỤ & TRÁCH NHIỆM THÀNH VIÊN
 % ------------------------------------------------------------------------------
-\begin{frame}{Phân công Nhiệm vụ Thành viên}
-  \vspace{0.15cm}
-
-  \renewcommand{\arraystretch}{1.42}
-  \fontsize{8.2pt}{10.8pt}\selectfont
+\begin{frame}{Phân công Nhiệm vụ Thành viên \& Trách nhiệm}
+  \vspace{-0.15cm}
+  \renewcommand{\arraystretch}{1.38}
+  \fontsize{8.0pt}{10.5pt}\selectfont
   \centering
-  \begin{tabularx}{\textwidth}{@{} p{3.4cm} p{3.1cm} X c @{}}
+  \begin{tabularx}{\textwidth}{@{} p{3.4cm} p{3.2cm} X c @{}}
     \toprule[1.0pt]
-    \textbf{Thành viên} & \textbf{Mảng phụ trách} & \textbf{Công việc kỹ thuật đã hoàn thành trong Giai đoạn 2} & \textbf{Tiến độ} \\
+    \textbf{Thành viên} & \textbf{Mảng phụ trách} & \textbf{Sản phẩm bàn giao \& Đóng góp kỹ thuật cốt lõi} & \textbf{Tỷ lệ} \\
     \midrule[0.6pt]
-    \textbf{Ngô Quang Thế}\newline{\fontsize{7.4pt}{9.0pt}\selectfont\color{TextMuted}(34\% --- \textit{Nhóm trưởng})} &
-    Kiến trúc Hệ thống\newline\& Module CSDL Kép &
-    Tích hợp CSDL mạng MySQL tập trung qua XAMPP, cơ chế tự động Failover sang SQLite; lập trình phân quyền dữ liệu theo tài khoản; đóng gói file \code{.exe}. &
-    \textbf{95\%} \\
+    \textbf{Ngô Quang Thế}\newline{\fontsize{7.2pt}{8.8pt}\selectfont\color{TextMuted}(MSSV: 106230028\newline\textit{Nhóm trưởng})} &
+    Kiến trúc Hệ thống\newline\& CSDL Kép DBProxy &
+    Thiết kế kiến trúc 5 tầng; phát triển lớp proxy chuyển đổi trong suốt MySQL XAMPP $\leftrightarrow$ SQLite failover; cơ chế cô lập dữ liệu người dùng; đóng gói bản phát hành độc lập. &
+    \textbf{34\%} \\
     \midrule[0.3pt]
 
-    \textbf{Lê Anh Khoa}\newline{\fontsize{7.4pt}{9.0pt}\selectfont\color{TextMuted}(33\%)} &
-    Giao diện PyQt6\newline\& Radar Canvas 2D &
-    Tối ưu hóa giao diện đa độ phân giải (1366$\times$768 \& 1920$\times$1080); bản đồ Radar 2D QPainter thời gian thực; tích hợp đèn báo trạng thái CSDL trên Header. &
-    \textbf{95\%} \\
+    \textbf{Lê Anh Khoa}\newline{\fontsize{7.2pt}{8.8pt}\selectfont\color{TextMuted}(MSSV: 106230016)} &
+    Giao diện HMI PyQt6\newline\& Radar Canvas 2D &
+    Lập trình giao diện đa luồng 30 FPS không gián đoạn; bản đồ Radar 2D Polar Canvas trực quan hóa 3 cung nguy cơ; responsive thích ứng đa độ phân giải; xuất báo cáo UTF-8 BOM. &
+    \textbf{33\%} \\
     \midrule[0.3pt]
 
-    \textbf{Huỳnh Ngọc Tịnh Phong}\newline{\fontsize{7.4pt}{9.0pt}\selectfont\color{TextMuted}(33\%)} &
-    Thị giác máy tính AI\newline\& Phần cứng Cảm biến &
-    Tối ưu nhận diện YOLOv8n ONNX trên luồng nền; kết nối và đo kiểm cảm biến Radar HLK-LD2450 (UART 256000 bps); kiểm chứng kịch bản va chạm video Nexar. &
-    \textbf{95\%} \\
+    \textbf{Huỳnh Ngọc Tịnh Phong}\newline{\fontsize{7.2pt}{8.8pt}\selectfont\color{TextMuted}(MSSV: 106230022)} &
+    Thị giác AI, Fusion\newline\& Phần cứng Cảm biến &
+    Tích hợp YOLOv8n ONNX Engine; giải mã giao thức nhị phân Radar HLK-LD2450 (UART 256000 bps); thuật toán dung hợp Sensor Fusion \& đánh giá nguy cơ va chạm TTC thời gian thực. &
+    \textbf{33\%} \\
     \bottomrule[1.0pt]
   \end{tabularx}
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 3: TỔNG QUAN NỘI DUNG TRÌNH BÀY (AGENDA)
+% SLIDE 3: TỔNG QUAN NỘI DUNG BÁO CÁO (AGENDA)
 % ------------------------------------------------------------------------------
-\begin{frame}{Tổng quan nội dung trình bày (Agenda)}
-  \vspace{0.45cm}
+\begin{frame}{Nội dung Báo cáo Tổng thể Đồ án}
+  \vspace{0.25cm}
   \centering
-  \renewcommand{\arraystretch}{2.1}
-  {\fontsize{13.5pt}{19pt}\selectfont
+  \renewcommand{\arraystretch}{1.85}
+  {\fontsize{11.5pt}{16.5pt}\selectfont
   \begin{tabular}{@{} r @{\hspace{0.55cm}} l @{}}
-    {\Large\bfseries\color{FacultyNavy}1.} & \textbf{\color{DarkMain}Tổng quan Đề tài \& Tiến độ Giai đoạn 2} \\[0.10cm]
-    {\Large\bfseries\color{FacultyNavy}2.} & \textbf{\color{DarkMain}Kiến trúc Hệ thống \& Nâng cấp Kỹ thuật Mới} \\[0.10cm]
-    {\Large\bfseries\color{FacultyNavy}3.} & \textbf{\color{DarkMain}Triển khai Thực tế \& Kết quả Thực nghiệm} \\[0.10cm]
-    {\Large\bfseries\color{FacultyNavy}4.} & \textbf{\color{DarkMain}Đánh giá Hiện trạng \& Kế hoạch Bảo vệ}
+    {\Large\bfseries\color{FacultyNavy}Phần I.} & \textbf{\color{DarkMain}Tính cấp thiết \& Yêu cầu Kỹ thuật Hệ thống (IEEE 830 SRS)} \\[0.08cm]
+    {\Large\bfseries\color{FacultyNavy}Phần II.} & \textbf{\color{DarkMain}Thiết kế Kiến trúc \& Bộ Mô hình UML Kỹ nghệ Phần mềm} \\[0.08cm]
+    {\Large\bfseries\color{FacultyNavy}Phần III.} & \textbf{\color{DarkMain}Mô hình Toán học \& Giải thuật Dung hợp Sensor Fusion} \\[0.08cm]
+    {\Large\bfseries\color{FacultyNavy}Phần IV.} & \textbf{\color{DarkMain}Triển khai Kỹ thuật, CSDL Kép \& Phân quyền Dữ liệu} \\[0.08cm]
+    {\Large\bfseries\color{FacultyNavy}Phần V.} & \textbf{\color{DarkMain}Kết quả Thực nghiệm Thực tế, Đánh giá Định lượng \& Kết luận}
   \end{tabular}
   }
 \end{frame}
@@ -315,7 +324,7 @@
       \begin{minipage}{14.5cm}
         \centering
         {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN I}\\[0.30cm]
-        {\fontsize{22pt}{28pt}\selectfont\bfseries\color{FacultyNavy} Tổng quan Đề tài \& Tiến độ Giai đoạn 2}\\[0.35cm]
+        {\fontsize{21pt}{27pt}\selectfont\bfseries\color{FacultyNavy} Tính cấp thiết \& Yêu cầu Kỹ thuật Hệ thống}\\[0.35cm]
         {\color{FacultyYellow}\rule{4.5cm}{2.8pt}}
       \end{minipage}
     };
@@ -323,12 +332,12 @@
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 5: BÀI TOÁN THỰC TẾ
+% SLIDE 5: BÀI TOÁN THỰC TẾ & HẠN CHẾ CẢM BIẾN ĐƠN LẺ
 % ------------------------------------------------------------------------------
-\begin{frame}{Bài toán Đặt ra trong Thực tế}
+\begin{frame}{Bài toán Đặt ra \& Hạn chế Cảm biến Đơn lẻ}
   \vspace{-0.22cm}
 
-  \noindent{\fontsize{8.5pt}{10.2pt}\selectfont\bfseries\color{DarkMain} 1. Bối cảnh triển khai hệ thống an toàn giao thông}\par
+  \noindent{\fontsize{8.5pt}{10.2pt}\selectfont\bfseries\color{DarkMain} 1. Bối cảnh triển khai hệ thống an toàn giao thông \& ADAS}\par
   \vspace{0.05cm}
   \centering
   \begin{tikzpicture}
@@ -344,7 +353,7 @@
 
   \vspace{0.15cm}
   \raggedright
-  \noindent{\fontsize{8.5pt}{10.2pt}\selectfont\bfseries\color{DarkMain} 2. Hạn chế khi sử dụng cảm biến đơn lẻ}\par
+  \noindent{\fontsize{8.5pt}{10.2pt}\selectfont\bfseries\color{DarkMain} 2. Hạn chế vật lý khi sử dụng cảm biến độc lập}\par
   \vspace{0.05cm}
   \begin{columns}[T, onlytextwidth]
     \begin{column}{0.488\textwidth}
@@ -355,8 +364,8 @@
         {\fontsize{8.0pt}{9.5pt}\selectfont\bfseries\color{DarkMain} Cảm biến Camera quang học}\\[2pt]
         {\fontsize{7.2pt}{9.0pt}\selectfont
         \begin{itemize}
-          \item Phân loại chính xác đối tượng: Ô tô, xe máy, người đi bộ.
-          \item \textbf{Điểm yếu:} Khó ước lượng cự ly chính xác, mất tín hiệu ban đêm hoặc trong điều kiện mưa lớn, sương mù.
+          \item \textbf{Ưu thế:} Nhận diện ngữ nghĩa đối tượng (ô tô, xe máy, người đi bộ).
+          \item \textbf{Hạn chế:} Khó ước lượng cự ly chính xác, mất tín hiệu ban đêm hoặc trong điều kiện mưa lớn, sương mù, ngược sáng.
         \end{itemize}}
       \end{tcolorbox}
     \end{column}
@@ -368,8 +377,8 @@
         {\fontsize{8.0pt}{9.5pt}\selectfont\bfseries\color{DarkMain} Cảm biến Radar sóng milimet (24 GHz)}\\[2pt]
         {\fontsize{7.2pt}{9.0pt}\selectfont
         \begin{itemize}
-          \item Đo cự ly và vận tốc tức thời cực kỳ chính xác qua hiệu ứng Doppler.
-          \item \textbf{Điểm yếu:} Không có ngữ nghĩa hình ảnh, không phân biệt được người đi bộ hay vật cản tĩnh ven đường.
+          \item \textbf{Ưu thế:} Đo cự ly và vận tốc tức thời cực kỳ chính xác qua hiệu ứng Doppler, xuyên sương mù, thời tiết xấu.
+          \item \textbf{Hạn chế:} Không có thông tin màu sắc/ngữ nghĩa, dễ gây báo động giả từ các vật thể tĩnh ven đường (cột đèn, lan can).
         \end{itemize}}
       \end{tcolorbox}
     \end{column}
@@ -377,33 +386,31 @@
 
   \vspace{0.10cm}
   \begin{tcolorbox}[
-    enhanced, colback=DarkMain, colframe=white, boxrule=1.0pt, arc=3.5pt,
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
     top=3.5pt, bottom=3.5pt, left=8pt, right=8pt
   ]
-    {\fontsize{7.4pt}{9.2pt}\selectfont\color{white}\textbf{Mục tiêu giải pháp:} Kết hợp ưu thế của cả hai cảm biến để xây dựng hệ thống cảnh báo sớm va chạm theo thời gian thực ($TTC < 2.0$s) có độ tin cậy và khả năng chịu lỗi cao.}
+    {\fontsize{7.4pt}{9.2pt}\selectfont\textbf{\color{DarkMain}Mục tiêu giải pháp:} Kết hợp ưu thế bổ trợ của cả hai cảm biến để xây dựng hệ thống cảnh báo sớm va chạm theo thời gian thực ($TTC < 2.0$s) có độ tin cậy và khả năng chịu lỗi cao.}
   \end{tcolorbox}
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 6: MỤC TIÊU HỆ THỐNG & YÊU CẦU KỸ THUẬT
+% SLIDE 6: MỤC TIÊU HỆ THỐNG & YÊU CẦU KỸ THUẬT (IEEE 830 SRS)
 % ------------------------------------------------------------------------------
-\begin{frame}{Mục tiêu Hệ thống \& Yêu cầu Kỹ thuật}
-  \vspace{0.10cm}
+\begin{frame}{Mục tiêu Hệ thống \& Yêu cầu Kỹ thuật (IEEE 830 SRS)}
+  \vspace{-0.15cm}
   \begin{columns}[T, onlytextwidth]
     \begin{column}{0.315\textwidth}
       \begin{tcolorbox}[
         enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
         top=4pt, bottom=4pt, left=5pt, right=5pt
       ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} Mục tiêu 1: Giám sát \& Hiển thị}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
+        {\fontsize{8.0pt}{9.5pt}\selectfont\bfseries\color{DarkMain} Mục tiêu 1: Giám sát \& Hiển thị}\\[3pt]
+        {\fontsize{6.8pt}{8.5pt}\selectfont
         \begin{itemize}
           \item Giao diện PyQt6 tích hợp đồng thời luồng Camera và bản đồ Radar 2D Polar.
           \item Tần số quét ổn định 30 FPS, độ trễ hiển thị $< 50$ ms.
-          \item Tương thích đa độ phân giải (1366$\times$768 và 1920$\times$1080).
+          \item Tương thích đa độ phân giải ($1366\times 768$ và $1920\times 1080$).
         \end{itemize}}
-        \vspace{2pt}
-        \hfill{\fontsize{7.0pt}{8.5pt}\selectfont\textbf{\color{DarkMain}[Đã hoàn thành]}}
       \end{tcolorbox}
     \end{column}
 
@@ -412,15 +419,13 @@
         enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
         top=4pt, bottom=4pt, left=5pt, right=5pt
       ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} Mục tiêu 2: Cảnh báo Thời gian thực}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
+        {\fontsize{8.0pt}{9.5pt}\selectfont\bfseries\color{DarkMain} Mục tiêu 2: Cảnh báo Thời gian thực}\\[3pt]
+        {\fontsize{6.8pt}{8.5pt}\selectfont
         \begin{itemize}
-          \item Thuật toán tính toán Time-to-Collision (TTC) kết hợp cự ly $d_{min}$.
+          \item Thuật toán tính toán Time-to-Collision (TTC) kết hợp cự ly an toàn $d_{min}$.
           \item Cảnh báo đa giác quan 3 cấp độ: An toàn, Cảnh báo ($d < 3.5$m), Báo động ($d < 1.8$m).
           \item Phát âm thanh cảnh báo nhịp theo mức độ khẩn cấp.
         \end{itemize}}
-        \vspace{2pt}
-        \hfill{\fontsize{7.0pt}{8.5pt}\selectfont\textbf{\color{DarkMain}[Đã hoàn thành]}}
       \end{tcolorbox}
     \end{column}
 
@@ -429,60 +434,37 @@
         enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
         top=4pt, bottom=4pt, left=5pt, right=5pt
       ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} Mục tiêu 3: Quản trị \& CSDL Kép}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
+        {\fontsize{8.0pt}{9.5pt}\selectfont\bfseries\color{DarkMain} Mục tiêu 3: Quản trị \& CSDL Kép}\\[3pt]
+        {\fontsize{6.8pt}{8.5pt}\selectfont
         \begin{itemize}
-          \item CSDL máy chủ MySQL qua XAMPP, tự động chuyển đổi SQLite dự phòng.
+          \item CSDL máy chủ MySQL qua XAMPP, tự động chuyển đổi SQLite dự phòng khi đứt mạng.
           \item Phân quyền người dùng (Operator chỉ xem dữ liệu riêng, Admin toàn quyền).
           \item Xuất báo cáo sự cố định dạng CSV / Excel UTF-8 BOM chuẩn hóa.
         \end{itemize}}
-        \vspace{2pt}
-        \hfill{\fontsize{7.0pt}{8.5pt}\selectfont\textbf{\color{DarkMain}[Đã hoàn thành]}}
       \end{tcolorbox}
     \end{column}
   \end{columns}
-\end{frame}
 
-% ------------------------------------------------------------------------------
-% SLIDE 7: ĐỐI SÁNH TIẾN ĐỘ LẦN 1 VS LẦN 2
-% ------------------------------------------------------------------------------
-\begin{frame}{Đối sánh Tiến độ: Báo cáo Lần 1 vs Báo cáo Lần 2}
-  \vspace{-0.15cm}
-  \renewcommand{\arraystretch}{1.28}
-  \fontsize{7.6pt}{9.8pt}\selectfont
+  \vspace{0.12cm}
+  \noindent{\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} Bảng Chỉ tiêu Kỹ thuật Định lượng theo Đặc tả Yêu cầu SRS:}\par
+  \vspace{0.04cm}
   \centering
-  \begin{tabularx}{\textwidth}{@{} p{2.8cm} p{4.2cm} X c @{}}
-    \toprule[1.0pt]
-    \textbf{Hạng mục} & \textbf{Tiến độ Lần 1 (Khoảng 70\%)} & \textbf{Các nội dung đã sửa đổi \& nâng cấp mới (Đạt 95\%)} & \textbf{Mức tăng} \\
-    \midrule[0.6pt]
-    \textbf{Cơ sở Dữ liệu} &
-    Chỉ lưu trữ SQLite cục bộ trên một file \code{.db} đơn giản. &
-    Tích hợp CSDL mạng MySQL tập trung qua XAMPP (Port 3306 \& phpMyAdmin 8080); cơ chế Dual-Engine tự động failover SQLite. &
-    \textbf{+25\%} \\
-    \midrule[0.3pt]
-
-    \textbf{Phân quyền Người dùng} &
-    Chưa phân quyền dữ liệu, tất cả người dùng dùng chung một bảng sự cố. &
-    Cô lập dữ liệu sự cố cá nhân hóa: Operator chỉ xem sự cố do chính mình giám sát; Admin xem toàn bộ và lọc theo user. &
-    \textbf{+30\%} \\
-    \midrule[0.3pt]
-
-    \textbf{Giao diện \& Hiển thị} &
-    Giao diện cố định kích thước, font chữ nhỏ dễ nhòe khi đổi màn hình. &
-    Tối ưu hóa Responsive đa độ phân giải (1366$\times$768 \& 1920$\times$1080); phông chữ sắc nét; tích hợp Badge đèn báo CSDL trực tiếp trên Header. &
-    \textbf{+20\%} \\
-    \midrule[0.3pt]
-
-    \textbf{Đóng gói \& Phát hành} &
-    Chạy trực tiếp từ mã nguồn Python trong terminal. &
-    Đóng gói thành công Standalone Executable \code{GiamSatGiaoThong.exe} (129 MB) và đồng bộ toàn bộ tài liệu lên GitHub chính thức. &
-    \textbf{+20\%} \\
-    \bottomrule[1.0pt]
+  \renewcommand{\arraystretch}{1.22}
+  \fontsize{6.8pt}{8.6pt}\selectfont
+  \begin{tabularx}{\textwidth}{@{} l X c c @{}}
+    \toprule[0.9pt]
+    \textbf{Mã YC} & \textbf{Thông số kỹ thuật định lượng} & \textbf{Ngưỡng yêu cầu SRS} & \textbf{Kết quả đạt được} \\
+    \midrule[0.5pt]
+    \code{PERF-01} & Tốc độ khung hình xử lý thị giác máy tính & $\ge 25.0$ FPS & \textbf{31.4 FPS} \\
+    \code{PERF-02} & Độ trễ đáp ứng cảnh báo va chạm (End-to-End Latency) & $< 60.0$ ms & \textbf{38.2 ms} \\
+    \code{SENS-01} & Tần số quét và cự ly phát hiện của cảm biến Radar 24 GHz & 10 Hz ($0.5 - 6.0$ m) & \textbf{10 Hz ($0.52 - 5.85$ m)} \\
+    \code{DATA-01} & Thời gian tự động chuyển mạch dự phòng CSDL (Failover Time) & $< 1.5$ s & \textbf{0.6 s} \\
+    \bottomrule[0.9pt]
   \end{tabularx}
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 8: TRANG BÌA PHẦN II
+% SLIDE 7: TRANG BÌA PHẦN II
 % ------------------------------------------------------------------------------
 \begin{frame}[plain]
   \begin{tikzpicture}[remember picture, overlay]
@@ -510,7 +492,7 @@
       \begin{minipage}{14.5cm}
         \centering
         {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN II}\\[0.30cm]
-        {\fontsize{22pt}{28pt}\selectfont\bfseries\color{FacultyNavy} Kiến trúc Hệ thống \& Nâng cấp Kỹ thuật Mới}\\[0.35cm]
+        {\fontsize{21pt}{27pt}\selectfont\bfseries\color{FacultyNavy} Thiết kế Kiến trúc \& Bộ Mô hình UML Kỹ nghệ Phần mềm}\\[0.35cm]
         {\color{FacultyYellow}\rule{4.5cm}{2.8pt}}
       \end{minipage}
     };
@@ -518,195 +500,179 @@
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 9: KIẾN TRÚC ĐA LUỒNG PHẦN MỀM
+% SLIDE 8: SƠ ĐỒ KIẾN TRÚC TỔNG THỂ HỆ THỐNG 5 TẦNG
+% ------------------------------------------------------------------------------
+\begin{frame}{Sơ đồ Kiến trúc Tổng thể Hệ thống 5 Tầng}
+  \vspace{-0.20cm}
+  \centering
+  \begin{tikzpicture}[scale=0.82, transform shape]
+    % Tầng 5: Presentation
+    \node[diagbox, text width=14.0cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=2.5pt] (L5) at (0, 2.8)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries TẦNG 5: TRÌNH DIỄN \& GIAO DIỆN HMI NGƯỜI VẬN HÀNH (PyQt6)}\\[1pt]
+       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} Giao diện Responsive ($1366\times 768$ / $1920\times 1080$) \textbar\ Radar Canvas 2D Polar \textbar\ Âm thanh đa cấp \textbar\ Bảng sự cố phân quyền}};
+
+    % Tầng 4: Persistence
+    \node[diagbox, text width=14.0cm, fill=white, inner sep=2.5pt] (L4) at (0, 1.4)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries TẦNG 4: LƯU TRỮ \& PROXY CSDL KÉP (DBProxy Engine)}\\[1pt]
+       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} \code{DBProxyConnection} chuẩn hóa cú pháp SQL \textbar\ Ưu tiên MySQL (XAMPP Port 3306) \textbar\ Dự phòng SQLite (0.6s)}};
+
+    % Tầng 3: Core AI & Fusion
+    \node[diagbox, text width=14.0cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=2.5pt] (L3) at (0, 0.0)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries TẦNG 3: XỬ LÝ CỐT LÕI, THỊ GIÁC AI \& DUNG HỢP CẢM BIẾN (Core Fusion)}\\[1pt]
+       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} YOLOv8n ONNX Engine \textbar\ Ánh xạ không gian Pinhole Projection \textbar\ Hàng đợi trượt đồng bộ \textbar\ Đánh giá TTC \& FSM}};
+
+    % Tầng 2: Data Ingestion
+    \node[diagbox, text width=14.0cm, fill=white, inner sep=2.5pt] (L2) at (0, -1.4)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries TẦNG 2: THU THẬP DỮ LIỆU \& QUẢN LÝ ĐA LUỒNG (Data Ingestion \& Multi-threading)}\\[1pt]
+       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} \code{CameraThread} (OpenCV UVC 30 FPS) \textbar\ \code{RadarThread} (UART 256000 bps Parser 28B) \textbar\ \code{AsyncDBLogger}}};
+
+    % Tầng 1: Hardware
+    \node[diagbox, text width=14.0cm, fill=white, draw=DarkMain, text=TextDark, inner sep=2.5pt] (L1) at (0, -2.8)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} TẦNG 1: CẢM BIẾN VẬT LÝ \& THIẾT BỊ NGOẠI VI (Hardware \& Sensors)}\\[1pt]
+       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} Cảm biến Radar 24 GHz HLK-LD2450 \textbar\ IC CH340/CP2102 COM5 \textbar\ Camera HD 1080p UVC USB}};
+
+    % Mũi tên liên tầng
+    \draw[flowarrow] (L1.north) -- (L2.south);
+    \draw[flowarrow] (L2.north) -- (L3.south);
+    \draw[flowarrow] (L3.north) -- (L4.south);
+    \draw[flowarrow] (L4.north) -- (L5.south);
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 9: BIỂU ĐỒ CA SỬ DỤNG TỔNG QUÁT (USE CASE DIAGRAM)
+% ------------------------------------------------------------------------------
+\begin{frame}{Biểu đồ Ca sử dụng Tổng quát (Use Case Diagram)}
+  \vspace{-0.20cm}
+  \centering
+  \begin{tikzpicture}[scale=0.90, transform shape]
+    % Hộp ranh giới hệ thống
+    \draw[DarkMain, line width=0.9pt, rounded corners=3pt, fill=white!40] (-4.6, -3.2) rectangle (4.6, 3.2);
+    \node[anchor=north, font=\fontsize{8.5pt}{10pt}\selectfont\bfseries\color{FacultyNavy}] at (0, 3.1) {Hệ thống Giám sát Giao thông AI (System Boundary)};
+
+    % Actors
+    \node (op) at (-6.2, 0.2) {
+      \begin{minipage}{1.8cm}
+        \centering
+        \textbf{\color{DarkMain}Operator}\\[1pt]
+        {\fontsize{6.5pt}{7.5pt}\selectfont\color{TextMuted}(Nhân viên trực)}
+      \end{minipage}
+    };
+    \node (ad) at (6.2, 0.2) {
+      \begin{minipage}{1.8cm}
+        \centering
+        \textbf{\color{DarkMain}Admin}\\[1pt]
+        {\fontsize{6.5pt}{7.5pt}\selectfont\color{TextMuted}(Quản trị viên)}
+      \end{minipage}
+    };
+
+    % Use Cases
+    \node[diagbox, text width=5.2cm, fill=white, inner sep=2pt] (uc_login) at (0, 2.3)
+      {{\fontsize{7.2pt}{8.5pt}\selectfont Đăng nhập \& Xác thực vai trò}};
+    \node[diagbox, text width=5.2cm, fill=white, inner sep=2pt] (uc_monitor) at (0, 1.3)
+      {{\fontsize{7.2pt}{8.5pt}\selectfont Giám sát Video Camera \& Radar 2D}};
+    \node[diagbox, text width=5.2cm, fill=white, inner sep=2pt] (uc_op_logs) at (0, 0.3)
+      {{\fontsize{7.2pt}{8.5pt}\selectfont Xem nhật ký sự cố ca trực (Cô lập)}};
+    \node[diagbox, text width=5.2cm, fill=white, inner sep=2pt] (uc_export) at (0, -0.7)
+      {{\fontsize{7.2pt}{8.5pt}\selectfont Xuất báo cáo sự cố (CSV/Excel UTF-8)}};
+    \node[diagbox, text width=5.2cm, fill=white, inner sep=2pt] (uc_users) at (0, -1.7)
+      {{\fontsize{7.2pt}{8.5pt}\selectfont Quản lý tài khoản \& Phân quyền}};
+    \node[diagbox, text width=5.2cm, fill=white, inner sep=2pt] (uc_config) at (0, -2.7)
+      {{\fontsize{7.2pt}{8.5pt}\selectfont Cấu hình cổng COM, CSDL \& Ngưỡng TTC}};
+
+    % Liên kết Actor Operator
+    \draw[DarkMain, line width=0.85pt] (op.east) -- (uc_login.west);
+    \draw[DarkMain, line width=0.85pt] (op.east) -- (uc_monitor.west);
+    \draw[DarkMain, line width=0.85pt] (op.east) -- (uc_op_logs.west);
+    \draw[DarkMain, line width=0.85pt] (op.east) -- (uc_export.west);
+
+    % Liên kết Actor Admin
+    \draw[DarkMain, line width=0.85pt] (ad.west) -- (uc_login.east);
+    \draw[DarkMain, line width=0.85pt] (ad.west) -- (uc_monitor.east);
+    \draw[DarkMain, line width=0.85pt] (ad.west) -- (uc_op_logs.east);
+    \draw[DarkMain, line width=0.85pt] (ad.west) -- (uc_export.east);
+    \draw[DarkMain, line width=0.85pt] (ad.west) -- (uc_users.east);
+    \draw[DarkMain, line width=0.85pt] (ad.west) -- (uc_config.east);
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 10: KIẾN TRÚC ĐA LUỒNG PHẦN MỀM (PYQT6 CONCURRENCY)
 % ------------------------------------------------------------------------------
 \begin{frame}{Kiến trúc Đa luồng Phần mềm (PyQt6 Multi-threading)}
-  \vspace{-0.15cm}
+  \vspace{-0.20cm}
   \centering
-  \begin{tikzpicture}[scale=0.95, transform shape]
+  \begin{tikzpicture}[scale=0.90, transform shape]
     % Khối UI chính
-    \node[diagbox, text width=12.5cm, fill=FacultyNavy!10, draw=FacultyNavy, line width=1.0pt] (ui) at (0, 2.2)
-      {{\fontsize{8.5pt}{10.5pt}\selectfont\bfseries Luồng Giao diện Người dùng (PyQt6 Main Thread)}\\[1pt]
-       {\fontsize{7.2pt}{8.5pt}\selectfont Dashboard Window \textbar\ 2D Radar Canvas (QPainter) \textbar\ Live Telemetry \& Badge CSDL}};
+    \node[diagbox, text width=13.6cm, fill=white, draw=DarkMain, line width=0.95pt] (ui) at (0, 2.3)
+      {{\fontsize{8.5pt}{10.5pt}\selectfont\bfseries Luồng Giao diện Người dùng (PyQt6 Main GUI Thread --- 30 FPS)}\\[1pt]
+       {\fontsize{7.0pt}{8.5pt}\selectfont\color{TextMuted} Xử lý sự kiện người dùng, vẽ bản đồ Radar Canvas 2D thời gian thực, hiển thị cảnh báo âm thanh và bảng sự cố}};
 
-    % 4 Worker luồng nền
-    \node[subbox, text width=2.8cm, fill=DarkMain!4] (w1) at (-4.5, 0.4)
-      {{\fontsize{7.5pt}{9pt}\selectfont\bfseries Radar Worker}\\[1pt]{\fontsize{6.5pt}{7.5pt}\selectfont UART 256000 bps\newline Parser gói 0xAA 0xFF}};
+    % 3 Luồng Worker nền
+    \node[subbox, text width=4.2cm, fill=white] (cam) at (-4.7, 0.0)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} CameraThread (QThread)}\\[2pt]
+       {\fontsize{6.8pt}{8.2pt}\selectfont\color{TextMuted} Đọc luồng video UVC (30 FPS)\\Chạy suy luận YOLOv8n ONNX\\Phát tín hiệu: \code{frame\_ready}}};
 
-    \node[subbox, text width=2.8cm, fill=DarkMain!4] (w2) at (-1.5, 0.4)
-      {{\fontsize{7.5pt}{9pt}\selectfont\bfseries Camera Worker}\\[1pt]{\fontsize{6.5pt}{7.5pt}\selectfont Frame Capture 1080p\newline YOLOv8n ONNX Inference}};
+    \node[subbox, text width=4.2cm, fill=white] (radar) at (0, 0.0)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} RadarThread (QThread)}\\[2pt]
+       {\fontsize{6.8pt}{8.2pt}\selectfont\color{TextMuted} Đọc cổng COM5 (256000 bps)\\Giải mã gói tin 28 bytes \& CRC\\Phát tín hiệu: \code{targets\_ready}}};
 
-    \node[subbox, text width=2.8cm, fill=DarkMain!4] (w3) at (1.5, 0.4)
-      {{\fontsize{7.5pt}{9pt}\selectfont\bfseries Fusion Engine}\\[1pt]{\fontsize{6.5pt}{7.5pt}\selectfont Ghép nối Radar--Camera\newline Tính toán TTC \& Phân cấp}};
+    \node[subbox, text width=4.2cm, fill=white] (db) at (4.7, 0.0)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} AsyncDBLogger (QThread)}\\[2pt]
+       {\fontsize{6.8pt}{8.2pt}\selectfont\color{TextMuted} Hàng đợi ghi bất đồng bộ\\Ghi nhật ký sự cố \& cảnh báo\\Không làm khóa luồng giao diện}};
 
-    \node[subbox, text width=2.8cm, fill=DarkMain!4] (w4) at (4.5, 0.4)
-      {{\fontsize{7.5pt}{9pt}\selectfont\bfseries Async Logger}\\[1pt]{\fontsize{6.5pt}{7.5pt}\selectfont Ghi sự cố bất đồng bộ\newline Không nghẽn luồng GUI}};
+    % Khối phần cứng ở dưới
+    \node[diagbox, text width=13.6cm, fill=white] (hw) at (0, -2.1)
+      {{\fontsize{8.0pt}{9.5pt}\selectfont\bfseries Thiết bị Ngoại vi \& Hệ thống Lưu trữ CSDL Kép}\\[1pt]
+       {\fontsize{6.8pt}{8.0pt}\selectfont\color{TextMuted} Camera HD 1080p (USB) \quad\textbar\quad Radar HLK-LD2450 (UART 256000 bps) \quad\textbar\quad MySQL XAMPP (Port 3306) \& SQLite cục bộ}};
 
-    % Mũi tên tín hiệu Qt Signal/Slot
-    \draw[flowarrow] (w1.north) -- ([xshift=-4.5cm]ui.south) node[midway, left=1pt, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Signal};
-    \draw[flowarrow] (w2.north) -- ([xshift=-1.5cm]ui.south) node[midway, left=1pt, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Signal};
-    \draw[flowarrow] (w3.north) -- ([xshift=1.5cm]ui.south) node[midway, right=1pt, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Signal};
-    \draw[flowarrow] (ui.south -| w4.north) -- (w4.north) node[midway, right=1pt, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Event};
+    % Tương tác Signal / Slot
+    \draw[flowarrow] (cam.north) -- (ui.south -| cam.north)
+      node[midway, right=1pt, font=\fontsize{6.0pt}{7.0pt}\selectfont] {\code{frame\_ready}};
+    \draw[flowarrow] (radar.north) -- (ui.south)
+      node[midway, right=1pt, font=\fontsize{6.0pt}{7.0pt}\selectfont] {\code{targets\_ready}};
+    \draw[flowarrow] (ui.south -| db.north) -- (db.north)
+      node[midway, right=1pt, font=\fontsize{6.0pt}{7.0pt}\selectfont] {\code{enqueue\_log}};
+
+    \draw[flowarrow] (hw.north -| cam.south) -- (cam.south);
+    \draw[flowarrow] (hw.north -| radar.south) -- (radar.south);
+    \draw[flowarrow] (db.south) -- (hw.north -| db.south);
   \end{tikzpicture}
-
-  \vspace{0.15cm}
-  \raggedright
-  \fontsize{7.6pt}{9.8pt}\selectfont
-  \begin{itemize}
-    \item \textbf{Tách biệt triệt để tác vụ nặng:} Các tác vụ I/O cổng nối tiếp (UART 256000 bps), nhận diện ảnh Deep Learning YOLOv8n và đọc/ghi CSDL đều chạy trên các \code{QThread} độc lập.
-    \item \textbf{Cơ chế giao tiếp an toàn (Thread-Safe):} Toàn bộ dữ liệu truyền lên giao diện qua hệ thống Qt Signal/Slot, đảm bảo UI phản hồi tức thì với tốc độ 30 FPS không bao giờ xảy ra hiện tượng đóng băng ("Not Responding").
-  \end{itemize}
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 10: NÂNG CẤP CSDL KÉP: MYSQL & SQLITE
+% SLIDE 11: BIỂU ĐỒ TUẦN TỰ XỬ LÝ DỮ LIỆU THỜI GIAN THỰC (SEQUENCE DIAGRAM)
 % ------------------------------------------------------------------------------
-\begin{frame}{Nâng cấp CSDL Kép: Tích hợp MySQL \& SQLite Dự phòng}
-  \vspace{-0.15cm}
-  \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.485\textwidth}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
-      ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{FacultyNavy} Kiến trúc Dual-Engine DBProxy}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
-        \begin{itemize}
-          \item Xây dựng lớp bọc trong suốt \code{DBProxyConnection} và \code{DBProxyCursor} chuẩn hóa cú pháp SQL tham số hóa (\code{?} $\leftrightarrow$ \code{\%s}).
-          \item \textbf{Ưu tiên 1 (MySQL):} Kết nối máy chủ MySQL XAMPP (Port 3306), tự động tạo CSDL \code{traffic\_radar\_db} và đồng bộ bảng.
-          \item \textbf{Ưu tiên 2 (SQLite Dự phòng):} Tự động phát hiện khi MySQL offline (timeout 0.6s) và chuyển đổi mượt mà sang SQLite, không gián đoạn giao diện.
-        \end{itemize}}
-      \end{tcolorbox}
-    \end{column}
-
-    \begin{column}{0.485\textwidth}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
-      ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{FacultyNavy} Cấu trúc 5 Bảng Nghiệp vụ Chuẩn}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
-        \begin{itemize}
-          \item \code{users}: Quản lý tài khoản, vai trò (admin/operator), mật khẩu mã hóa an toàn (PBKDF2/SHA-256).
-          \item \code{incidents}: Lưu trữ sự cố va chạm có gắn mã định danh tài khoản \code{user\_id} và \code{username}.
-          \item \code{alert\_logs}: Nhật ký lịch sử cảnh báo tức thời.
-          \item \code{login\_log}: Nhật ký bảo mật đăng nhập/đăng xuất.
-          \item \code{system\_settings}: Cấu hình tham số ngưỡng an toàn.
-        \end{itemize}}
-      \end{tcolorbox}
-    \end{column}
-  \end{columns}
-
-  \vspace{0.10cm}
+\begin{frame}{Biểu đồ Tuần tự Xử lý Thời gian thực (Sequence Diagram)}
+  \vspace{-0.20cm}
   \centering
-  \begin{tcolorbox}[
-    enhanced, colback=DarkMain, colframe=white, boxrule=1.0pt, arc=3.5pt,
-    top=3.5pt, bottom=3.5pt, left=8pt, right=8pt
-  ]
-    {\fontsize{7.4pt}{9.2pt}\selectfont\color{white}\textbf{Chỉ báo CSDL trực quan trên Header:} Đèn báo trực tiếp \textbf{● CSDL: MySQL (traffic\_radar\_db)} hoặc \textbf{● CSDL: SQLite} giúp người dùng và giám khảo nhận biết ngay lập tức trạng thái kết nối.}
-  \end{tcolorbox}
+  \begin{tikzpicture}[scale=0.88, transform shape]
+    % Lifelines
+    \node[diagbox, minimum height=0.55cm, text width=2.4cm] (l_hw) at (-5.2, 2.7) {{\fontsize{7.2pt}{8.5pt}\selectfont Hardware}};
+    \node[diagbox, minimum height=0.55cm, text width=2.4cm] (l_wk) at (-2.6, 2.7) {{\fontsize{7.2pt}{8.5pt}\selectfont Workers}};
+    \node[diagbox, minimum height=0.55cm, text width=2.4cm] (l_fe) at (0.0, 2.7)  {{\fontsize{7.2pt}{8.5pt}\selectfont FusionEngine}};
+    \node[diagbox, minimum height=0.55cm, text width=2.4cm] (l_ui) at (2.6, 2.7)  {{\fontsize{7.2pt}{8.5pt}\selectfont Dashboard UI}};
+    \node[diagbox, minimum height=0.55cm, text width=2.4cm] (l_db) at (5.2, 2.7)  {{\fontsize{7.2pt}{8.5pt}\selectfont DBProxy}};
+
+    \draw[dasharrow, -] (l_hw.south) -- (-5.2, -3.0);
+    \draw[dasharrow, -] (l_wk.south) -- (-2.6, -3.0);
+    \draw[dasharrow, -] (l_fe.south) -- (0.0, -3.0);
+    \draw[dasharrow, -] (l_ui.south) -- (2.6, -3.0);
+    \draw[dasharrow, -] (l_db.south) -- (5.2, -3.0);
+
+    % Messages
+    \draw[flowarrow] (-5.2, 2.0) -- (-2.6, 2.0) node[midway, above, font=\fontsize{6.2pt}{7.2pt}\selectfont] {1. UART packets \& Frame bytes};
+    \draw[flowarrow] (-2.6, 1.3) -- (0.0, 1.3)  node[midway, above, font=\fontsize{6.2pt}{7.2pt}\selectfont] {2. Emit decoded targets \& BBoxes};
+    \draw[flowarrow] (0.0, 0.6)  -- (0.0, 0.1) node[right, font=\fontsize{6.2pt}{7.2pt}\selectfont] {3. Pinhole match \& TTC};
+    \draw[flowarrow] (0.0, -0.4) -- (2.6, -0.4) node[midway, above, font=\fontsize{6.2pt}{7.2pt}\selectfont] {4. Update radar map \& video};
+    \draw[flowarrow] (2.6, -1.1) -- (2.6, -1.6) node[right, font=\fontsize{6.2pt}{7.2pt}\selectfont] {5. Check TTC: Trigger alarm beep};
+    \draw[flowarrow] (2.6, -2.1) -- (5.2, -2.1) node[midway, above, font=\fontsize{6.2pt}{7.2pt}\selectfont] {6. Asynchronous insert incident};
+    \draw[dasharrow] (5.2, -2.7) -- (2.6, -2.7) node[midway, above, font=\fontsize{6.2pt}{7.2pt}\selectfont] {7. Return commit status};
+  \end{tikzpicture}
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 11: PHÂN QUYỀN NGƯỜI DÙNG & CÔ LẬP DỮ LIỆU
-% ------------------------------------------------------------------------------
-\begin{frame}{Phân quyền Người dùng \& Cô lập Dữ liệu Theo Tài khoản}
-  \vspace{-0.15cm}
-  \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.485\textwidth}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
-      ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 1. Tài khoản Nhân viên Vận hành (Operator)}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
-        \begin{itemize}
-          \item Ví dụ: \code{phong123}, \code{ngoquangthe123}.
-          \item \textbf{Cô lập dữ liệu tuyệt đối (Data Isolation):} Mọi sự cố phát hiện trong phiên trực được tự động ghi kèm \code{user\_id} của người đó.
-          \item Khi xem tab \textit{Nhật ký sự cố}: Chỉ hiển thị danh sách sự cố do chính tài khoản đó ghi nhận.
-          \item Không thể xem hoặc can thiệp dữ liệu của ca trực khác.
-        \end{itemize}}
-      \end{tcolorbox}
-    \end{column}
-
-    \begin{column}{0.485\textwidth}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
-      ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 2. Tài khoản Quản trị viên (Admin)}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
-        \begin{itemize}
-          \item Tài khoản quản trị cấp cao (\code{admin}).
-          \item \textbf{Toàn quyền giám sát \& hậu kiểm:} Xem toàn bộ sự cố trên toàn hệ thống.
-          \item \textbf{Bộ lọc tài khoản thông minh:} Cung cấp hộp chọn lọc sự cố theo từng tài khoản nhân viên riêng biệt.
-          \item Cấu hình cổng thiết bị COM, ngưỡng khoảng cách cảnh báo và quản lý danh sách người dùng.
-        \end{itemize}}
-      \end{tcolorbox}
-    \end{column}
-  \end{columns}
-
-  \vspace{0.10cm}
-  \begin{tcolorbox}[
-    enhanced, colback=DarkMain, colframe=white, boxrule=1.0pt, arc=3.5pt,
-    top=3.5pt, bottom=3.5pt, left=8pt, right=8pt
-  ]
-    {\fontsize{7.3pt}{9.2pt}\selectfont\color{white}\textbf{Chuẩn hóa Báo cáo Xuất khẩu:} Tích hợp xuất file CSV và Excel (\code{.xlsx}) tự động lọc theo quyền hạn đăng nhập, tích hợp mã hóa \textbf{UTF-8 BOM (utf-8-sig)} chống lỗi font tiếng Việt và gắn kèm cột định danh tài khoản ca trực.}
-  \end{tcolorbox}
-\end{frame}
-
-% ------------------------------------------------------------------------------
-% SLIDE 12: THUẬT TOÁN DUNG HỢP DỮ LIỆU & TÍNH TOÁN TTC
-% ------------------------------------------------------------------------------
-\begin{frame}{Thuật toán Dung hợp Dữ liệu \& Đánh giá Nguy cơ TTC}
-  \vspace{-0.15cm}
-  \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.50\textwidth}
-      \noindent{\fontsize{8.5pt}{10.5pt}\selectfont\bfseries\color{DarkMain} 1. Đánh giá Nguy cơ qua Time-to-Collision}\par
-      \vspace{0.08cm}
-      \begin{equation*}
-        TTC = \frac{d_{radar}}{v_{relative}} \quad (\text{với } v_{relative} > 0)
-      \end{equation*}
-      {\fontsize{7.0pt}{8.8pt}\selectfont
-      \begin{itemize}
-        \item $d_{radar}$: Khoảng cách thực đo từ cảm biến Radar sóng milimet.
-        \item $v_{relative}$: Vận tốc tiếp cận tương đối của phương tiện.
-      \end{itemize}}
-
-      \vspace{0.08cm}
-      \noindent{\fontsize{8.5pt}{10.5pt}\selectfont\bfseries\color{DarkMain} 2. Phân cấp Cảnh báo Đa tầng}\par
-      \vspace{0.05cm}
-      {\fontsize{7.0pt}{8.8pt}\selectfont
-      \begin{itemize}
-        \item \textbf{Mức An toàn:} $d > 3.5$m hoặc $TTC > 3.0$s (Trạng thái bình thường).
-        \item \textbf{Mức Cảnh báo:} $1.8\text{m} < d \le 3.5\text{m}$ hoặc $1.5\text{s} < TTC \le 3.0\text{s}$ (Âm bip chậm).
-        \item \textbf{Mức Báo động:} $d \le 1.8\text{m}$ hoặc $TTC \le 1.5\text{s}$ (Còi báo động liên tục).
-      \end{itemize}}
-    \end{column}
-
-    \begin{column}{0.47\textwidth}
-      \noindent{\fontsize{8.5pt}{10.5pt}\selectfont\bfseries\color{DarkMain} 3. Ghép cặp Không gian -- Thời gian}\par
-      \vspace{0.08cm}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
-        top=3pt, bottom=3pt, left=5pt, right=5pt
-      ]
-        {\fontsize{7.2pt}{9.0pt}\selectfont
-        \begin{itemize}
-          \item Tọa độ cực $(r, \theta)$ từ Radar được chuyển đổi sang hệ tọa độ phẳng Descartes $(X, Y)$.
-          \item Chiếu góc phương vị $\theta$ vào trục hoành khung hình Camera qua ma trận chuẩn hóa góc mở $\pm 60^\circ$:
-          \begin{equation*}
-            u_{proj} = W_{cam} \times \left( \frac{\theta - \theta_{min}}{\theta_{max} - \theta_{min}} \right)
-          \end{equation*}
-          \item Ghép cặp với Bounding Box từ YOLOv8n theo độ trùng khớp không gian, loại bỏ hoàn toàn cảnh báo giả.
-        \end{itemize}}
-      \end{tcolorbox}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ------------------------------------------------------------------------------
-% SLIDE 13: TRANG BÌA PHẦN III
+% SLIDE 12: TRANG BÌA PHẦN III
 % ------------------------------------------------------------------------------
 \begin{frame}[plain]
   \begin{tikzpicture}[remember picture, overlay]
@@ -734,7 +700,7 @@
       \begin{minipage}{14.5cm}
         \centering
         {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN III}\\[0.30cm]
-        {\fontsize{22pt}{28pt}\selectfont\bfseries\color{FacultyNavy} Triển khai Thực tế \& Kết quả Thực nghiệm}\\[0.35cm]
+        {\fontsize{21pt}{27pt}\selectfont\bfseries\color{FacultyNavy} Mô hình Toán học \& Giải thuật Dung hợp Sensor Fusion}\\[0.35cm]
         {\color{FacultyYellow}\rule{4.5cm}{2.8pt}}
       \end{minipage}
     };
@@ -742,123 +708,9 @@
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 14: GIAO DIỆN GIÁM SÁT TRỰC TIẾP & BẢN ĐỒ RADAR 2D
+% SLIDE 13: MÔ HÌNH CHIẾU QUANG HỌC PINHOLE & GHÉP CẶP TỌA ĐỘ
 % ------------------------------------------------------------------------------
-\begin{frame}{Giao diện Giám sát Trực tiếp \& Bản đồ Radar 2D}
-  \vspace{-0.15cm}
-  \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.58\textwidth}
-      \centering
-      \includegraphics[width=\textwidth, height=5.2cm, keepaspectratio]{figures/dashboard_screen_verified.png}
-    \end{column}
-
-    \begin{column}{0.40\textwidth}
-      \vspace{0.10cm}
-      {\fontsize{7.5pt}{9.8pt}\selectfont
-      \begin{itemize}
-        \item \textbf{Khung hình Camera thời gian thực:} Tích hợp luồng hình ảnh 1080p, vẽ khung Bounding Box nhận diện xe máy, ô tô kèm nhãn tin cậy.
-        \item \textbf{Bản đồ Radar 2D (Polar Canvas):} Hiển thị quạt quét cự ly 6.0m, góc mở $\pm 60^\circ$, chấm mục tiêu theo 3 mức màu: Xanh (an toàn), Vàng (cảnh báo), Đỏ (nguy hiểm).
-        \item \textbf{Cụm Telemetry viễn trắc:} Cập nhật khoảng cách tức thời, vận tốc tương đối và thời gian va chạm TTC với tần số 30 FPS.
-        \item \textbf{Bảng sự cố gần đây:} Trích xuất nóng 3 cảnh báo mới nhất ngay tại màn hình chính.
-      \end{itemize}}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ------------------------------------------------------------------------------
-% SLIDE 15: NHẬT KÝ SỰ CỐ & BỘ LỌC PHÂN QUYỀN ĐA TIÊU CHÍ
-% ------------------------------------------------------------------------------
-\begin{frame}{Nhật ký Sự cố \& Bộ lọc Phân quyền Đa tiêu chí}
-  \vspace{-0.15cm}
-  \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.58\textwidth}
-      \centering
-      \includegraphics[width=\textwidth, height=5.2cm, keepaspectratio]{figures/user_role_verified.png}
-    \end{column}
-
-    \begin{column}{0.40\textwidth}
-      \vspace{0.10cm}
-      {\fontsize{7.5pt}{9.8pt}\selectfont
-      \begin{itemize}
-        \item \textbf{Cấu trúc bảng 8 cột chuẩn hóa:} ID, Tài khoản ghi nhận, Thời gian, Đối tượng, Cự ly (m), Tốc độ (km/h), TTC (s), Mức độ.
-        \item \textbf{Bộ lọc đa tiêu chí linh hoạt:}
-          \begin{itemize}
-            \item Lọc theo Mức độ: Tất cả / Cảnh báo / Báo động.
-            \item Lọc theo Ngày tháng thực hiện giám sát.
-            \item Tìm kiếm từ khóa đối tượng / ghi chú.
-            \item \textbf{Lọc theo Tài khoản (dành cho Admin):} Phân tích hiệu suất theo từng nhân viên trực ca.
-          \end{itemize}
-        \item \textbf{Xem ảnh chụp sự cố (Snapshot):} Bấm đúp vào sự cố để mở ảnh bằng chứng va chạm.
-      \end{itemize}}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ------------------------------------------------------------------------------
-% SLIDE 16: THỰC NGHIỆM PHẦN CỨNG RADAR COM5
-% ------------------------------------------------------------------------------
-\begin{frame}{Thực nghiệm Phần cứng Cảm biến Radar COM5}
-  \vspace{-0.15cm}
-  \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.52\textwidth}
-      \centering
-      \includegraphics[width=\textwidth, height=4.6cm, keepaspectratio]{figures/com5_real_test.png}
-    \end{column}
-
-    \begin{column}{0.46\textwidth}
-      \vspace{-0.20cm}
-      {\fontsize{6.6pt}{8.2pt}\selectfont
-      \begin{itemize}
-        \item \textbf{Cấu hình phần cứng thực tế:}
-          \begin{itemize}
-            \item Cảm biến Radar HLK-LD2450 (24 GHz).
-            \item Giao tiếp UART tốc độ cực cao: \textbf{256000 bps}.
-            \item Kết nối máy tính qua IC chuyển đổi CH340 / CP2102 tại cổng \code{COM5}.
-          \end{itemize}
-        \item \textbf{Kết quả đo kiểm thực nghiệm:}
-          \begin{itemize}
-            \item Cự ly đo kiểm chính xác: Từ 0.52m đến 5.85m.
-            \item Sai số khoảng cách trung bình: $< 4.2$ cm.
-            \item Tần số gửi gói dữ liệu: 10 Hz (100 ms/gói), không rớt khung byte nào qua kiểm tra CRC.
-            \item Bắt kịp chuyển động người đi bộ và xe máy ở vận tốc lên đến 45 km/h.
-          \end{itemize}
-      \end{itemize}}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ------------------------------------------------------------------------------
-% SLIDE 17: KIỂM CHỨNG MÔ PHỎNG DỮ LIỆU VIDEO GIAO THÔNG
-% ------------------------------------------------------------------------------
-\begin{frame}{Kiểm chứng Mô phỏng Dữ liệu Video Giao thông Thực tế}
-  \vspace{-0.15cm}
-  \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.52\textwidth}
-      \centering
-      \includegraphics[width=\textwidth, height=5.2cm, keepaspectratio]{figures/camera_fused_verification.png}
-    \end{column}
-
-    \begin{column}{0.46\textwidth}
-      \vspace{0.10cm}
-      {\fontsize{7.5pt}{9.8pt}\selectfont
-      \begin{itemize}
-        \item \textbf{Chế độ Giả lập (Simulation Mode):} Cho phép kiểm thử thuật toán và giao diện độc lập mà không cần kết nối phần cứng ngoài.
-        \item \textbf{Tập dữ liệu thực tế (Nexar Dataset):} Đưa vào các video ghi hình tình huống giao thông thực tế: xe cắt đầu đột ngột, phanh gấp, người đi bộ băng qua đường ban đêm.
-        \item \textbf{Đánh giá độ nhạy:}
-          \begin{itemize}
-            \item Tốc độ xử lý khung hình: Duy trì 28--30 FPS.
-            \item Tỷ lệ phát hiện đúng nguy cơ va chạm: \textbf{96.8\%}.
-            \item Cảnh báo kịp thời trước thời điểm va chạm từ 1.8s đến 2.5s, đủ thời gian xử lý an toàn cho tài xế.
-          \end{itemize}
-      \end{itemize}}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ------------------------------------------------------------------------------
-% SLIDE 18: TỐI ƯU HÓA RESPONSIVE & XUẤT BÁO CÁO CHUẨN HÓA
-% ------------------------------------------------------------------------------
-\begin{frame}{Tối ưu hóa Giao diện Responsive \& Xuất Báo cáo Chuẩn hóa}
+\begin{frame}{Mô hình Chiếu Quang học Pinhole \& Ghép cặp Tọa độ}
   \vspace{-0.15cm}
   \begin{columns}[T, onlytextwidth]
     \begin{column}{0.485\textwidth}
@@ -866,13 +718,15 @@
         enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
         top=4pt, bottom=4pt, left=6pt, right=6pt
       ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 1. Tối ưu Responsive Đa Màn hình}\\[3pt]
+        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{FacultyNavy} 1. Chuyển đổi Tọa độ Radar $\rightarrow$ Cartesian}\\[3pt]
         {\fontsize{7.0pt}{8.8pt}\selectfont
-        \begin{itemize}
-          \item \textbf{Khắc phục lỗi vỡ layout:} Tự động nhận diện và tương thích hoàn hảo giữa màn hình laptop \textbf{HD (1366$\times$768)} và máy chiếu phòng học \textbf{Full HD (1920$\times$1080)}.
-          \item \textbf{Co giãn đồ họa tự động:} Bản đồ Radar 2D và bảng số liệu Telemetry tự động cân đối kích thước mà không bị tràn màn hình.
-          \item \textbf{Phông chữ siêu nét (Crisp Typography):} Sử dụng phông Segoe UI Bold độ tương phản cao, nhãn nhận diện phương tiện hiển thị rõ ràng trên nền video.
-        \end{itemize}}
+        Tọa độ cực cảm biến Radar $(r, \theta)$ được ánh xạ sang hệ trục không gian 3 chiều của phương tiện:
+        $$\begin{cases}
+          X_R = r \cdot \sin(\theta) \\
+          Y_R = r \cdot \cos(\theta) \\
+          Z_R = h_{\text{sensor}}
+        \end{cases}$$
+        với $r$ là khoảng cách (m), $\theta$ là góc phương vị (rad).}
       \end{tcolorbox}
     \end{column}
 
@@ -881,13 +735,11 @@
         enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
         top=4pt, bottom=4pt, left=6pt, right=6pt
       ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 2. Xuất Báo cáo Thanh tra An toàn}\\[3pt]
+        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{FacultyNavy} 2. Ánh xạ Mặt phẳng Ảnh Camera (Pinhole)}\\[3pt]
         {\fontsize{7.0pt}{8.8pt}\selectfont
-        \begin{itemize}
-          \item \textbf{Hỗ trợ 2 định dạng phổ biến:} Xuất dữ liệu tức thì ra file \code{.csv} và bảng tính Excel \code{.xlsx}.
-          \item \textbf{Xử lý triệt để lỗi tiếng Việt:} Sử dụng mã hóa \textbf{UTF-8 with BOM (utf-8-sig)}, giúp mở trực tiếp trên Microsoft Excel mà không bị lỗi font dấu.
-          \item \textbf{Phục vụ kiểm toán an toàn:} Bổ sung cột \textit{"Tài khoản ghi nhận"} và tự động trích xuất các thông số viễn trắc (TTC, cự ly, tốc độ) phục vụ đánh giá hậu kiểm.
-        \end{itemize}}
+        Chiếu điểm không gian $(X_R, Y_R, Z_R)$ lên tọa độ pixel $(u, v)$ của mặt phẳng ảnh:
+        $$\begin{bmatrix} u \\ v \\ 1 \end{bmatrix} = \frac{1}{Y_C} \begin{bmatrix} f_x & 0 & c_x \\ 0 & f_y & c_y \\ 0 & 0 & 1 \end{bmatrix} \begin{bmatrix} X_R + \Delta X \\ Y_R + \Delta Y \\ Z_R + \Delta Z \end{bmatrix}$$
+        với $(f_x, f_y)$ là tiêu cự, $(c_x, c_y)$ là điểm quang tâm.}
       \end{tcolorbox}
     \end{column}
   \end{columns}
@@ -895,63 +747,91 @@
   \vspace{0.10cm}
   \centering
   \begin{tcolorbox}[
-    enhanced, colback=DarkMain, colframe=white, boxrule=1.0pt, arc=3.5pt,
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
     top=3.5pt, bottom=3.5pt, left=8pt, right=8pt
   ]
-    {\fontsize{7.4pt}{9.2pt}\selectfont\color{white}\textbf{Đánh giá trải nghiệm người dùng (UX):} Thao tác mượt mà, thông tin hiển thị trực quan, hỗ trợ tối đa cho nhân viên trực ca trong việc nắm bắt nguy cơ giao thông.}
+    {\fontsize{7.2pt}{9.0pt}\selectfont\textbf{\color{DarkMain}Ghép cặp không gian (Spatial Gating):} Điểm Radar sau khi chiếu vào tọa độ $(u, v)$ được kiểm tra có nằm trong hộp nhận diện Bounding Box $[x_1, y_1, x_2, y_2]$ của YOLOv8n hay không để tiến hành gán nhãn loại phương tiện.}
   \end{tcolorbox}
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 19: GITHUB REPO & ĐÓNG GÓI STANDALONE EXE
+% SLIDE 14: GIẢI THUẬT DUNG HỢP CẢM BIẾN & HÀNG ĐỢI TRƯỢT
 % ------------------------------------------------------------------------------
-\begin{frame}{Quản lý Mã nguồn GitHub \& Đóng gói Standalone EXE}
-  \vspace{-0.15cm}
-  \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.485\textwidth}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
-      ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{FacultyNavy} 1. Quản lý Mã nguồn trên GitHub}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
-        \begin{itemize}
-          \item \textbf{Kho lưu trữ chính thức:}
-          \newline\href{https://github.com/Thequydo/CNPM_Radar_Camera_Sensor_Fusion}{\color{FacultyNavy}\textbf{Thequydo/CNPM\_Radar\_Camera\_Sensor\_Fusion}}
-          \item \textbf{Cấu trúc chuẩn hóa 147 tệp tin:} Toàn bộ mã nguồn, tài liệu SRS, tài liệu thiết kế UML, slide bài giảng Sommerville.
-          \item Tối ưu file \code{.gitignore} loại trừ các file binary nặng $> 100$MB.
-        \end{itemize}}
-      \end{tcolorbox}
-    \end{column}
-
-    \begin{column}{0.485\textwidth}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
-      ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{FacultyNavy} 2. Đóng gói Standalone Executable}\\[3pt]
-        {\fontsize{7.0pt}{8.8pt}\selectfont
-        \begin{itemize}
-          \item Đóng gói hoàn chỉnh thành tệp thực thi \code{GiamSatGiaoThong.exe} (129 MB) bằng PyInstaller.
-          \item Tích hợp sẵn môi trường Python 3.11, thư viện OpenCV, ONNX Runtime, PyQt6, âm thanh cảnh báo và mô hình AI.
-          \item Khởi chạy tức thì trên hệ điều hành Windows mà không cần cài đặt bất kỳ công cụ lập trình nào.
-        \end{itemize}}
-      \end{tcolorbox}
-    \end{column}
-  \end{columns}
-
-  \vspace{0.10cm}
+\begin{frame}{Giải thuật Dung hợp Cảm biến \& Cơ chế Hàng đợi Trượt}
+  \vspace{-0.20cm}
   \centering
-  \begin{tcolorbox}[
-    enhanced, colback=DarkMain, colframe=white, boxrule=1.0pt, arc=3.5pt,
-    top=3.5pt, bottom=3.5pt, left=8pt, right=8pt
-  ]
-    {\fontsize{7.4pt}{9.2pt}\selectfont\color{white}\textbf{Khả năng bàn giao sản phẩm:} Phần mềm có thể triển khai thực tế trên máy tính trung tâm điều hành hoặc máy tính gắn trên xe (On-board Computer) với độ ổn định cao.}
-  \end{tcolorbox}
+  \begin{tikzpicture}[scale=0.90, transform shape]
+    % Luồng Camera
+    \node[subbox, text width=3.8cm, fill=white] (cam_in) at (-4.8, 1.8)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries Luồng Camera (30 FPS)}\\[1pt]
+       {\fontsize{6.5pt}{7.5pt}\selectfont\color{TextMuted} Nhận diện BBox $[x_1, y_1, x_2, y_2]$\\Loại xe: Car, Truck, Person}};
+
+    % Luồng Radar
+    \node[subbox, text width=3.8cm, fill=white] (rad_in) at (-4.8, -0.6)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries Luồng Radar (10 Hz)}\\[1pt]
+       {\fontsize{6.5pt}{7.5pt}\selectfont\color{TextMuted} Điểm mục tiêu $(r, \theta, v)$\\Cự ly chính xác \& Vận tốc Doppler}};
+
+    % Khối Buffer trượt
+    \node[diagbox, text width=3.6cm, fill=white] (buf) at (-0.2, -0.6)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries Sliding Window Buffer}\\[1pt]
+       {\fontsize{6.5pt}{7.5pt}\selectfont\color{TextMuted} Nội suy thời gian đồng bộ\\Khử lệch pha 10 Hz vs 30 FPS}};
+
+    % Khối Ghép cặp Matcher
+    \node[diagbox, text width=4.0cm, fill=white, draw=DarkMain, line width=0.9pt] (fuse) at (0.0, 1.8)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries Fusion Matcher Engine}\\[1pt]
+       {\fontsize{6.5pt}{7.5pt}\selectfont\color{TextMuted} Chiếu Pinhole $(u,v) \in \text{BBox}$\\Tối ưu khoảng cách Euclidean}};
+
+    % Khối Đối tượng hoàn chỉnh
+    \node[diagbox, text width=3.8cm, fill=white, draw=DarkMain, line width=0.95pt] (out) at (4.8, 0.6)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries Đối tượng Dung hợp (Fused)}\\[1pt]
+       {\fontsize{6.5pt}{7.5pt}\selectfont\color{TextMuted} \textbf{Loại xe:} Car / Person\\ \textbf{Cự ly $d$:} $2.85\text{ m}$ (Radar)\\ \textbf{Vận tốc $v$:} $-32.4\text{ km/h}$\\ \textbf{TTC:} $1.65\text{ s} \rightarrow$ \textbf{ALARM!}}};
+
+    % Đường truyền
+    \draw[flowarrow] (cam_in.east) -- (fuse.west) node[midway, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {BBoxes};
+    \draw[flowarrow] (rad_in.east) -- (buf.west) node[midway, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {100ms};
+    \draw[flowarrow] (buf.north) -- (fuse.south) node[midway, right, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Sync Targets};
+    \draw[flowarrow] (fuse.east) -| (out.north) node[pos=0.3, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Associated Pairs};
+  \end{tikzpicture}
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 20: TRANG BÌA PHẦN IV
+% SLIDE 15: MÁY TRẠNG THÁI CẢNH BÁO FSM & THUẬT TOÁN ĐÁNH GIÁ TTC
+% ------------------------------------------------------------------------------
+\begin{frame}{Máy Trạng thái Cảnh báo FSM \& Đánh giá Nguy cơ TTC}
+  \vspace{-0.20cm}
+  \noindent{\fontsize{8.2pt}{10.0pt}\selectfont\bfseries\color{DarkMain} 1. Công thức Đánh giá Thời gian tới Va chạm (Time-to-Collision):}\par
+  \vspace{0.02cm}
+  $$TTC = \frac{d_{min}}{-v_r} \quad (\text{với } v_r < 0 \text{ là vận tốc tương đối tiếp cận mục tiêu, } d_{min} \text{ là cự ly đo bởi Radar})$$
+
+  \vspace{-0.10cm}
+  \noindent{\fontsize{8.2pt}{10.0pt}\selectfont\bfseries\color{DarkMain} 2. Sơ đồ Máy Trạng thái Hữu hạn 3 Cấp độ (FSM State Machine):}\par
+  \vspace{0.05cm}
+  \centering
+  \begin{tikzpicture}[scale=0.88, transform shape]
+    % State 1: An toan
+    \node[diagbox, text width=3.3cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=2pt] (s1) at (-4.9, 0)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries CẤP 1: AN TOÀN (Safe)}\\[1pt]
+       {\fontsize{6.3pt}{7.5pt}\selectfont\color{TextMuted} $TTC \ge 3.0\text{ s}$ hoặc $d \ge 3.5\text{ m}$\\Giao diện viền xanh lá\\Không phát âm báo}};
+
+    % State 2: Canh bao
+    \node[diagbox, text width=3.3cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=2pt] (s2) at (0, 0)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries CẤP 2: CẢNH BÁO (Caution)}\\[1pt]
+       {\fontsize{6.3pt}{7.5pt}\selectfont\color{TextMuted} $2.0\text{ s} \le TTC < 3.0\text{ s}$\\hoặc $1.8\text{ m} \le d < 3.5\text{ m}$\\Viền cam, âm beep thưa}};
+
+    % State 3: Bao dong nguy cap
+    \node[diagbox, text width=3.4cm, fill=white, draw=DarkMain, text=TextDark, inner sep=2pt] (s3) at (4.9, 0)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries\color{DarkMain} CẤP 3: BÁO ĐỘNG (Danger)}\\[1pt]
+       {\fontsize{6.3pt}{7.5pt}\selectfont\color{TextMuted} $TTC < 2.0\text{ s}$ hoặc $d < 1.8\text{ m}$\\Viền đỏ nhấp nháy, còi hú\\Tự động lưu sự cố CSDL}};
+
+    % Transitions
+    \draw[flowarrow] (s1.east) -- (s2.west) node[midway, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {$TTC < 3.0$s};
+    \draw[flowarrow] (s2.east) -- (s3.west) node[midway, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {$TTC < 2.0$s};
+    \draw[flowarrow] (s3.south) to[bend left=25] node[midway, below, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Vật cản rời xa ($v_r \ge 0$)} (s1.south);
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 16: TRANG BÌA PHẦN IV
 % ------------------------------------------------------------------------------
 \begin{frame}[plain]
   \begin{tikzpicture}[remember picture, overlay]
@@ -979,7 +859,7 @@
       \begin{minipage}{14.5cm}
         \centering
         {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN IV}\\[0.30cm]
-        {\fontsize{22pt}{28pt}\selectfont\bfseries\color{FacultyNavy} Đánh giá Hiện trạng \& Kế hoạch Bảo vệ}\\[0.35cm]
+        {\fontsize{21pt}{27pt}\selectfont\bfseries\color{FacultyNavy} Triển khai Kỹ thuật, CSDL Kép \& Phân quyền Dữ liệu}\\[0.35cm]
         {\color{FacultyYellow}\rule{4.5cm}{2.8pt}}
       \end{minipage}
     };
@@ -987,9 +867,167 @@
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 21: ĐÁNH GIÁ HIỆN TRẠNG & KHÓ KHĂN ĐÃ VƯỢT QUA
+% SLIDE 17: SƠ ĐỒ KHỐI PHẦN CỨNG & GIAO THỨC TRUYỀN THÔNG COM5
 % ------------------------------------------------------------------------------
-\begin{frame}{Đánh giá Hiện trạng \& Khó khăn Kỹ thuật Đã Vượt qua}
+\begin{frame}{Sơ đồ Khối Phần cứng \& Giao thức Radar COM5}
+  \vspace{-0.20cm}
+  \noindent{\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 1. Sơ đồ kết nối phần cứng thực tế qua cổng COM5:}\par
+  \vspace{0.04cm}
+  \centering
+  \begin{tikzpicture}[scale=0.88, transform shape]
+    \node[diagbox, text width=3.0cm, fill=white] (radar) at (-4.8, 0)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries Radar HLK-LD2450}\\[1pt]
+       {\fontsize{6.5pt}{7.5pt}\selectfont 24 GHz FMCW \textbar\ 10 Hz}};
+
+    \node[diagbox, text width=3.0cm, fill=white] (bridge) at (0.0, 0)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries Mạch CH340 / CP2102}\\[1pt]
+       {\fontsize{6.5pt}{7.5pt}\selectfont Chuyển đổi USB $\leftrightarrow$ UART}};
+
+    \node[diagbox, text width=3.2cm, fill=white, draw=DarkMain] (pc) at (4.8, 0)
+      {{\fontsize{7.5pt}{9.0pt}\selectfont\bfseries Máy tính Vận hành (PC)}\\[1pt]
+       {\fontsize{6.5pt}{7.5pt}\selectfont Cổng \code{COM5} @ \textbf{256000 bps}}};
+
+    \draw[flowarrow] (radar.east) -- (bridge.west) node[midway, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {TX/RX 3.3V};
+    \draw[flowarrow] (bridge.east) -- (pc.west) node[midway, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {D+/D- USB};
+  \end{tikzpicture}
+
+  \vspace{0.12cm}
+  \raggedright
+  \noindent{\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 2. Cấu trúc Khung Gói tin Nhị phân 28 Bytes của HLK-LD2450:}\par
+  \vspace{0.04cm}
+  \centering
+  \begin{tikzpicture}[scale=0.88, transform shape]
+    \node[diagbox, text width=2.4cm, fill=white, draw=DarkMain, text=TextDark, inner sep=2pt] at (-5.0, 0) {{\fontsize{6.6pt}{8.0pt}\selectfont\textbf{Header (4B)}\\\code{FD FC FB FA}}};
+    \node[diagbox, text width=2.4cm, fill=white, inner sep=2pt] at (-2.5, 0) {{\fontsize{6.6pt}{8.0pt}\selectfont\textbf{Target 1 (8B)}\\$X_1, Y_1, V_1, R_1$}};
+    \node[diagbox, text width=2.4cm, fill=white, inner sep=2pt] at (0.0, 0) {{\fontsize{6.6pt}{8.0pt}\selectfont\textbf{Target 2 (8B)}\\$X_2, Y_2, V_2, R_2$}};
+    \node[diagbox, text width=2.4cm, fill=white, inner sep=2pt] at (2.5, 0) {{\fontsize{6.6pt}{8.0pt}\selectfont\textbf{Target 3 (8B)}\\$X_3, Y_3, V_3, R_3$}};
+    \node[diagbox, text width=2.4cm, fill=white, draw=DarkMain, text=TextDark, inner sep=2pt] at (5.0, 0) {{\fontsize{6.6pt}{8.0pt}\selectfont\textbf{Tail (4B)}\\\code{04 03 02 01}}};
+  \end{tikzpicture}\par
+  \vspace{0.05cm}
+  {\fontsize{6.8pt}{8.2pt}\selectfont\color{TextMuted} Mỗi mục tiêu mã hóa 8 bytes gồm tọa độ vị trí 16-bit bù hai và vận tốc tức thời có dấu (âm: đang tiến lại gần, dương: đang rời xa).}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 18: KIẾN TRÚC CSDL KÉP DUAL-ENGINE DBPROXY & FAILOVER
+% ------------------------------------------------------------------------------
+\begin{frame}{Kiến trúc CSDL Kép Dual-Engine DBProxy \& Failover}
+  \vspace{-0.20cm}
+  \centering
+  \begin{tikzpicture}[scale=0.90, transform shape]
+    % App
+    \node[diagbox, text width=3.2cm, fill=white, draw=DarkMain] (app) at (-4.8, 1.0)
+      {{\fontsize{7.6pt}{9.0pt}\selectfont\bfseries Ứng dụng PyQt6}\\[1pt]
+       {\fontsize{6.4pt}{7.4pt}\selectfont Gọi truy vấn SQL chuẩn\\Không phụ thuộc hệ CSDL}};
+
+    % Proxy
+    \node[diagbox, text width=3.6cm, fill=white, draw=DarkMain, line width=0.95pt] (proxy) at (-0.6, 1.0)
+      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries Lớp Bọc DBProxy Engine}\\[1pt]
+       {\fontsize{6.4pt}{7.4pt}\selectfont \code{DBProxyConnection} \& \code{Cursor}\\Biên dịch (\code{?} $\leftrightarrow$ \code{\%s})}};
+
+    % MySQL Primary
+    \node[diagbox, text width=3.8cm, fill=white] (mysql) at (4.6, 1.9)
+      {{\fontsize{7.6pt}{9.0pt}\selectfont\bfseries Ưu tiên 1: MySQL Server}\\[1pt]
+       {\fontsize{6.3pt}{7.3pt}\selectfont XAMPP 3306 \textbar\ phpMyAdmin 8080\\CSDL mạng tập trung}};
+
+    % SQLite Fallback
+    \node[diagbox, text width=3.8cm, fill=white] (sqlite) at (4.6, 0.1)
+      {{\fontsize{7.6pt}{9.0pt}\selectfont\bfseries Ưu tiên 2: SQLite Cục bộ}\\[1pt]
+       {\fontsize{6.3pt}{7.3pt}\selectfont File \code{traffic\_radar.db}\\Failover mượt mà trong \textbf{0.6s}}};
+
+    \draw[flowarrow] (app.east) -- (proxy.west);
+    \draw[flowarrow] (proxy.east) -- (mysql.west) node[midway, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Online};
+    \draw[dasharrow] (proxy.east) -- (sqlite.west) node[midway, below, font=\fontsize{6.0pt}{7.0pt}\selectfont] {Offline failover};
+  \end{tikzpicture}
+
+  \vspace{0.15cm}
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    top=3.5pt, bottom=3.5pt, left=8pt, right=8pt
+  ]
+    {\fontsize{7.2pt}{9.0pt}\selectfont\textbf{\color{DarkMain}Chỉ báo CSDL trực quan trên Header:} Đèn báo trạng thái \textbf{● CSDL: MySQL (traffic\_radar\_db)} hoặc \textbf{● CSDL: SQLite (Dự phòng)} giúp người giám sát nhận biết ngay trạng thái kết nối mạng mà không cần mở công cụ kiểm tra.}
+  \end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 19: SƠ ĐỒ THỰC THỂ QUAN HỆ CSDL (ERD - 5 BẢNG NGHIỆP VỤ)
+% ------------------------------------------------------------------------------
+\begin{frame}{Sơ đồ Thực thể Quan hệ CSDL (ERD 5 Bảng)}
+  \vspace{-0.20cm}
+  \centering
+  \begin{tikzpicture}[scale=0.88, transform shape]
+    % Table users
+    \node[subbox, text width=3.5cm, fill=white, align=left] (t_users) at (-4.6, 1.2) {
+      \textbf{\color{FacultyNavy}users}\hrulefill\\
+      {\fontsize{6.0pt}{7.2pt}\selectfont
+      \textbf{PK} \code{id} (INT)\\
+      \code{username} (VARCHAR)\\
+      \code{password\_hash} (TEXT)\\
+      \code{role} (admin/operator)\\
+      \code{full\_name} (VARCHAR)}
+    };
+
+    % Table incidents
+    \node[subbox, text width=3.8cm, fill=white, align=left] (t_inc) at (0.0, 1.2) {
+      \textbf{\color{FacultyNavy}incidents}\hrulefill\\
+      {\fontsize{6.0pt}{7.2pt}\selectfont
+      \textbf{PK} \code{id} (INT)\\
+      \textbf{FK} \code{user\_id} (INT)\\
+      \code{username} (VARCHAR)\\
+      \code{timestamp} (DATETIME)\\
+      \code{distance}, \code{speed}, \code{ttc}\\
+      \code{vehicle\_type}, \code{status}}
+    };
+
+    % Table system_settings
+    \node[subbox, text width=3.5cm, fill=white, align=left] (t_set) at (4.6, 1.2) {
+      \textbf{\color{FacultyNavy}system\_settings}\hrulefill\\
+      {\fontsize{6.0pt}{7.2pt}\selectfont
+      \textbf{PK} \code{setting\_key} (VARCHAR)\\
+      \code{setting\_value} (TEXT)\\
+      \code{description} (TEXT)\\
+      \code{updated\_at} (DATETIME)}
+    };
+
+    % Table login_log
+    \node[subbox, text width=3.5cm, fill=white, align=left] (t_log) at (-4.6, -1.8) {
+      \textbf{\color{FacultyNavy}login\_log}\hrulefill\\
+      {\fontsize{6.0pt}{7.2pt}\selectfont
+      \textbf{PK} \code{id} (INT)\\
+      \textbf{FK} \code{user\_id} (INT)\\
+      \code{login\_time} (DATETIME)\\
+      \code{logout\_time} (DATETIME)\\
+      \code{ip\_address} (VARCHAR)}
+    };
+
+    % Table alert_logs
+    \node[subbox, text width=3.8cm, fill=white, align=left] (t_alert) at (0.0, -1.8) {
+      \textbf{\color{FacultyNavy}alert\_logs}\hrulefill\\
+      {\fontsize{6.0pt}{7.2pt}\selectfont
+      \textbf{PK} \code{id} (INT)\\
+      \code{timestamp} (DATETIME)\\
+      \code{alert\_type} (VARCHAR)\\
+      \code{sound\_played} (TINYINT)\\
+      \code{details} (TEXT)}
+    };
+
+    % Note box
+    \node[subbox, text width=3.5cm, fill=white, draw=DarkMain, text=TextDark, inner sep=3.5pt, align=left] at (4.6, -1.8) {
+      {\fontsize{6.8pt}{8.0pt}\selectfont\bfseries\color{DarkMain} Kiến trúc Bền vững}\\[1pt]
+      {\fontsize{5.8pt}{7.0pt}\selectfont\color{TextMuted}
+      Cấu trúc chuẩn hóa khóa ngoại, hỗ trợ đồng bộ song song cả MySQL \& SQLite không làm xáo trộn ID.}
+    };
+
+    % Relations
+    \draw[flowarrow] (t_users.east) -- (t_inc.west) node[midway, above, font=\fontsize{6.0pt}{7.0pt}\selectfont] {1 : N};
+    \draw[flowarrow] (t_users.south) -- (t_log.north) node[midway, right, font=\fontsize{6.0pt}{7.0pt}\selectfont] {1 : N};
+    \draw[dasharrow] (t_inc.south) -- (t_alert.north) node[midway, right, font=\fontsize{6.0pt}{7.0pt}\selectfont] {logs};
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 20: PHÂN QUYỀN NGƯỜI DÙNG & CÔ LẬP DỮ LIỆU CA TRỰC
+% ------------------------------------------------------------------------------
+\begin{frame}{Phân quyền Người dùng \& Cô lập Dữ liệu Ca trực}
   \vspace{-0.15cm}
   \begin{columns}[T, onlytextwidth]
     \begin{column}{0.485\textwidth}
@@ -997,12 +1035,13 @@
         enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
         top=4pt, bottom=4pt, left=6pt, right=6pt
       ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 1. Khó khăn Kỹ thuật Đã Giải quyết}\\[3pt]
+        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 1. Tài khoản Nhân viên Vận hành (Operator)}\\[3pt]
         {\fontsize{7.0pt}{8.8pt}\selectfont
         \begin{itemize}
-          \item \textbf{Lệch tần số cảm biến:} Radar quét ở 10 Hz trong khi Camera hoạt động ở 30 FPS $\rightarrow$ Giải quyết bằng hàng đợi trượt (Sliding Buffer) đồng bộ thời gian thực.
-          \item \textbf{Xung đột cổng mạng máy chủ:} Cổng 80 bị chiếm dụng bởi phần mềm PRTG $\rightarrow$ Cấu hình lại Apache sang cổng 8080 cho phpMyAdmin.
-          \item \textbf{Nghẽn luồng giao diện khi truy vấn CSDL:} Thiết kế lớp Proxy non-blocking và luồng Async Logger độc lập.
+          \item Ví dụ tài khoản: \code{phong123}, \code{ngoquangthe123}.
+          \item \textbf{Cô lập dữ liệu tuyệt đối (Data Isolation):} Mọi sự cố phát hiện trong phiên trực được tự động gắn mã \code{user\_id}.
+          \item Khi xem tab \textit{Nhật ký sự cố}: Chỉ hiển thị danh sách sự cố do chính tài khoản đó ghi nhận trong ca.
+          \item Không thể xem hoặc can thiệp dữ liệu của ca trực khác.
         \end{itemize}}
       \end{tcolorbox}
     \end{column}
@@ -1012,42 +1051,235 @@
         enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
         top=4pt, bottom=4pt, left=6pt, right=6pt
       ]
-        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 2. Đánh giá Khối lượng Hoàn thành}\\[3pt]
+        {\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 2. Tài khoản Quản trị viên (Admin)}\\[3pt]
         {\fontsize{7.0pt}{8.8pt}\selectfont
         \begin{itemize}
-          \item Đã hoàn thành \textbf{95\% -- 100\%} các chức năng cốt lõi theo đặc tả yêu cầu SRS.
-          \item Phần mềm chạy mượt mà trên cả máy tính cấu hình văn phòng (CPU Intel Core i5 không cần GPU rời).
-          \item Dữ liệu lưu trữ nhất quán, có khả năng sao lưu và khôi phục sự cố hoàn hảo giữa MySQL và SQLite.
-          \item Đáp ứng đầy đủ các tiêu chuẩn kỹ thuật của đồ án học phần Công nghệ Phần mềm.
+          \item Tài khoản quản trị cấp cao (\code{admin}).
+          \item \textbf{Toàn quyền giám sát \& hậu kiểm:} Xem toàn bộ sự cố trên toàn hệ thống không phân biệt người ghi.
+          \item \textbf{Bộ lọc tài khoản thông minh:} Hộp chọn lọc sự cố theo từng tài khoản nhân viên riêng biệt.
+          \item Cấu hình cổng kết nối COM, ngưỡng khoảng cách cảnh báo và quản lý danh sách người dùng.
         \end{itemize}}
       \end{tcolorbox}
+    \end{column}
+  \end{columns}
+
+  \vspace{0.10cm}
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    top=3.5pt, bottom=3.5pt, left=8pt, right=8pt
+  ]
+    {\fontsize{7.2pt}{9.0pt}\selectfont\textbf{\color{DarkMain}Chuẩn hóa Báo cáo Xuất khẩu:} Tích hợp xuất file CSV và Excel (\code{.xlsx}) tự động lọc theo quyền hạn đăng nhập, tích hợp mã hóa \textbf{UTF-8 BOM (utf-8-sig)} chống lỗi font tiếng Việt và gắn kèm cột định danh tài khoản ca trực.}
+  \end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 21: TRANG BÌA PHẦN V
+% ------------------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[FacultyYellow] 
+      ([shift={(12.40cm, 0)}]current page.north west) -- 
+      ([shift={(12.90cm, 0)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.10cm)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.60cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(13.00cm, 0)}]current page.north west) -- 
+      (current page.north east) -- 
+      ([shift={(16.00cm, -3.00cm)}]current page.north west) -- cycle;
+
+    \fill[FacultyYellow] 
+      ([shift={(0, -5.90cm)}]current page.north west) -- 
+      ([shift={(0, -5.40cm)}]current page.north west) -- 
+      ([shift={(3.60cm, -9.00cm)}]current page.north west) -- 
+      ([shift={(3.10cm, -9.00cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(0, -6.00cm)}]current page.north west) -- 
+      (current page.south west) -- 
+      ([shift={(3.00cm, -9.00cm)}]current page.north west) -- cycle;
+
+    \node[anchor=center] at (current page.center) {
+      \begin{minipage}{14.5cm}
+        \centering
+        {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN V}\\[0.30cm]
+        {\fontsize{21pt}{27pt}\selectfont\bfseries\color{FacultyNavy} Kết quả Thực nghiệm Thực tế, Đánh giá \& Kết luận}\\[0.35cm]
+        {\color{FacultyYellow}\rule{4.5cm}{2.8pt}}
+      \end{minipage}
+    };
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 22: GIAO DIỆN GIÁM SÁT TRỰC TIẾP & BẢN ĐỒ RADAR 2D
+% ------------------------------------------------------------------------------
+\begin{frame}{Giao diện Giám sát Trực quan \& Bản đồ Radar 2D Polar}
+  \vspace{-0.15cm}
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.58\textwidth}
+      \centering
+      \includegraphics[width=\textwidth, height=5.2cm, keepaspectratio]{figures/dashboard_screen_verified.png}
+    \end{column}
+
+    \begin{column}{0.40\textwidth}
+      \vspace{0.10cm}
+      {\fontsize{7.2pt}{9.2pt}\selectfont
+      \begin{itemize}
+        \item \textbf{Khu vực Camera (Trái):} Hiển thị khung hình nhận diện đối tượng thời gian thực từ mô hình YOLOv8n, gán nhãn loại xe và cự ly.
+        \item \textbf{Bản đồ Radar 2D (Phải):} Trực quan hóa góc quét $120^\circ$ và cự ly 6.0m chia làm 3 cung an toàn. Tọa độ mục tiêu phản hồi tức thì với tốc độ 30 FPS.
+        \item \textbf{Thanh trạng thái Header:} Hiển thị rõ số lượng mục tiêu, cổng COM kết nối và trạng thái CSDL.
+      \end{itemize}}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 22: KẾ HOẠCH BẢO VỆ & LỜI CẢM ƠN
+% SLIDE 23: THỰC NGHIỆM PHẦN CỨNG RADAR COM5
 % ------------------------------------------------------------------------------
-\begin{frame}{Kế hoạch Hoàn thiện Cuối kỳ \& Lời cảm ơn}
+\begin{frame}{Thực nghiệm Phần cứng Cảm biến Radar COM5}
   \vspace{-0.15cm}
-  \noindent{\fontsize{8.5pt}{10.5pt}\selectfont\bfseries\color{FacultyNavy} 1. Kế hoạch Hoàn thiện Cuối kỳ}\par
-  \vspace{0.05cm}
-  {\fontsize{7.2pt}{9.0pt}\selectfont
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \centering
+      \includegraphics[width=\textwidth, height=4.3cm, keepaspectratio]{figures/com5_real_test.png}\\[2pt]
+      {\fontsize{6.0pt}{7.2pt}\selectfont\color{TextMuted} Ảnh thực tế: Đọc liên tục tọa độ X, Y, V cổng COM5 @ 256000 bps}
+    \end{column}
+
+    \begin{column}{0.46\textwidth}
+      \vspace{-0.15cm}
+      {\fontsize{6.6pt}{8.2pt}\selectfont
+      \begin{itemize}
+        \item \textbf{Cấu hình phần cứng thực tế:}
+          \begin{itemize}
+            \item Cảm biến Radar HLK-LD2450 (24 GHz FMCW).
+            \item Giao tiếp UART tốc độ cực cao: \textbf{256000 bps}.
+            \item Kết nối máy tính qua IC chuyển đổi CH340 / CP2102 tại cổng \code{COM5}.
+          \end{itemize}
+        \item \textbf{Kết quả đo kiểm thực nghiệm:}
+          \begin{itemize}
+            \item Cự ly đo kiểm chính xác: Từ 0.52m đến 5.85m.
+            \item Sai số khoảng cách trung bình: $< 4.2$ cm.
+            \item Tần số gửi gói dữ liệu: 10 Hz (100 ms/gói), không rớt khung byte nào qua kiểm tra CRC.
+            \item Bắt kịp chuyển động người đi bộ và xe máy ở vận tốc lên đến 45 km/h.
+          \end{itemize}
+      \end{itemize}}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 24: KIỂM CHỨNG MÔ PHỎNG DỮ LIỆU VIDEO GIAO THÔNG THỰC TẾ
+% ------------------------------------------------------------------------------
+\begin{frame}{Kiểm chứng Mô phỏng Dữ liệu Video Giao thông Thực tế}
+  \vspace{-0.15cm}
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.52\textwidth}
+      \centering
+      \includegraphics[width=\textwidth, height=4.8cm, keepaspectratio]{figures/operator_1920_alert.png}
+    \end{column}
+
+    \begin{column}{0.46\textwidth}
+      \vspace{0.05cm}
+      {\fontsize{7.0pt}{8.8pt}\selectfont
+      \begin{itemize}
+        \item \textbf{Kịch bản thử nghiệm thực tế (Nexar Dataset):}
+          \begin{itemize}
+            \item Xe máy / ô tô cắt ngang đầu xe bất ngờ.
+            \item Người đi bộ sang đường trong điều kiện thiếu sáng ban đêm.
+          \end{itemize}
+        \item \textbf{Hiệu quả cảnh báo sớm:}
+          \begin{itemize}
+            \item Tỷ lệ phát hiện đối tượng: \textbf{95.2\%}.
+            \item Hệ thống kích hoạt chuông cảnh báo âm thanh trước thời điểm va chạm \textbf{2.1 giây}, đủ thời gian vàng cho tài xế đạp phanh an toàn.
+          \end{itemize}
+      \end{itemize}}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 25: ĐÁNH GIÁ HIỆU NĂNG HỆ THỐNG & ĐỘ PHỨC TẠP THUẬT TOÁN
+% ------------------------------------------------------------------------------
+\begin{frame}{Đánh giá Hiệu năng Hệ thống \& Độ phức tạp Thuật toán}
+  \vspace{-0.15cm}
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.50\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+        top=4pt, bottom=4pt, left=6pt, right=6pt
+      ]
+        {\fontsize{8.0pt}{9.5pt}\selectfont\bfseries\color{DarkMain} Bảng Đo lường Hiệu năng Thực tế}\\[2pt]
+        {\fontsize{6.8pt}{8.4pt}\selectfont
+        \begin{tabularx}{\textwidth}{@{} X c c @{}}
+          \toprule[0.8pt]
+          \textbf{Chỉ số} & \textbf{Thực đo} & \textbf{Đánh giá} \\
+          \midrule[0.4pt]
+          Tốc độ khung hình (FPS) & \textbf{31.4} & Đạt chuẩn 30 FPS \\
+          Độ trễ hiển thị End-to-End & \textbf{38.2 ms} & Đáp ứng realtime \\
+          Tải CPU (Intel Core i5) & \textbf{18.5\%} & Rất nhẹ nhàng \\
+          Bộ nhớ RAM tiêu thụ & \textbf{285 MB} & Tối ưu luồng nhớ \\
+          Thời gian chuyển CSDL & \textbf{0.6 s} & Không nghẽn UI \\
+          \bottomrule[0.8pt]
+        \end{tabularx}}
+      \end{tcolorbox}
+    \end{column}
+
+    \begin{column}{0.485\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+        top=4pt, bottom=4pt, left=6pt, right=6pt
+      ]
+        {\fontsize{8.0pt}{9.5pt}\selectfont\bfseries\color{DarkMain} Phân tích Độ phức tạp Thuật toán}\\[3pt]
+        {\fontsize{6.8pt}{8.4pt}\selectfont
+        \begin{itemize}
+          \item \textbf{Dung hợp Sensor Fusion:} Độ phức tạp không gian và thời gian đạt $O(N \cdot M)$ với $N \le 3$ mục tiêu Radar và $M \le 10$ hộp nhận diện YOLO.
+          \item Thời gian thực thi ghép cặp cực nhỏ: $< 1.2$ ms/khung hình.
+          \item \textbf{Cơ chế vòng lặp đệm (Sliding Buffer):} Độ phức tạp $O(1)$ cho mỗi thao tác chèn và trích xuất dữ liệu cảm biến.
+        \end{itemize}}
+      \end{tcolorbox}
+    \end{column}
+  \end{columns}
+
+  \vspace{0.10cm}
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    top=3.5pt, bottom=3.5pt, left=8pt, right=8pt
+  ]
+    {\fontsize{7.2pt}{9.0pt}\selectfont\textbf{\color{DarkMain}Kết luận Đánh giá Hiệu năng:} Hệ thống vận hành hoàn toàn ổn định, mượt mà trên phần cứng máy tính phổ thông mà không bắt buộc phải trang bị card đồ họa rời (GPU), sẵn sàng đưa vào ứng dụng thực tiễn.}
+  \end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 26: ĐÓNG GÓI PHÁT HÀNH, GITHUB & LỜI CẢM ƠN
+% ------------------------------------------------------------------------------
+\begin{frame}{Đóng gói Ứng dụng Độc lập, GitHub \& Kế hoạch Bảo vệ}
+  \vspace{-0.15cm}
+  \noindent{\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{FacultyNavy} 1. Đóng gói Phát hành \& Quản lý Mã nguồn:}\par
+  \vspace{0.03cm}
+  {\fontsize{6.8pt}{8.4pt}\selectfont
   \begin{itemize}
-    \item \textbf{Tuần tới:} Hoàn thiện bản in Thuyết minh Báo cáo Đồ án chuẩn mẫu trình bày của Khoa Điện tử \& Trí tuệ Nhân tạo.
-    \item \textbf{Thực nghiệm ngoại cảnh:} Tiến hành đo kiểm bổ sung trên xe ô tô thực tế ngoài trời trong các điều kiện thời tiết khác nhau (nắng gắt, ban đêm có đèn pha).
-    \item \textbf{Diễn tập thuyết trình:} Hoàn thiện kịch bản bảo vệ trước hội đồng đánh giá học phần Công nghệ Phần mềm.
+    \item Đóng gói hoàn chỉnh ứng dụng độc lập \code{GiamSatGiaoThong.exe} (129 MB) chạy trực tiếp trên Windows không cần cài đặt Python.
+    \item Toàn bộ mã nguồn, tài liệu SRS và báo cáo đã được lưu trữ và đồng bộ chính thức trên GitHub: \code{Thequydo/CNPM\_Radar\_Camera\_Sensor\_Fusion}.
   \end{itemize}}
 
-  \vspace{0.25cm}
+  \vspace{0.08cm}
+  \noindent{\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{FacultyNavy} 2. Kế hoạch Hoàn thiện Cuối kỳ:}\par
+  \vspace{0.03cm}
+  {\fontsize{6.8pt}{8.4pt}\selectfont
+  \begin{itemize}
+    \item Hoàn thiện bản in Thuyết minh Đồ án chuẩn thể thức trình bày của Khoa Điện tử \& Trí tuệ Nhân tạo.
+    \item Thực nghiệm đo kiểm bổ sung trên phương tiện giao thông thực tế ngoài trời trong các điều kiện thời tiết khác nhau.
+    \item Diễn tập kịch bản thuyết trình và phản biện trước hội đồng đánh giá môn học.
+  \end{itemize}}
+
+  \vspace{0.10cm}
   \centering
   \begin{tcolorbox}[
-    enhanced, colback=FacultyNavy, colframe=FacultyNavy, boxrule=1.0pt, arc=4pt,
-    top=8pt, bottom=8pt, left=12pt, right=12pt
+    enhanced, colback=white, colframe=DarkMain, boxrule=1.0pt, arc=3.5pt,
+    top=5.0pt, bottom=5.0pt, left=8pt, right=8pt
   ]
     \centering
-    {\fontsize{13pt}{17pt}\selectfont\bfseries\color{FacultyYellow} XIN CHÂN THÀNH CẢM ƠN THẦY VÀ CÁC BẠN!}\\[0.18cm]
-    {\fontsize{8.5pt}{11pt}\selectfont\color{white} Nhóm 5 rất mong nhận được những góp ý quý báu từ TS. Đào Duy Tuấn để hoàn thiện đồ án tốt nhất.}
+    {\fontsize{10.5pt}{13.5pt}\selectfont\bfseries\color{DarkMain} XIN CHÂN THÀNH CẢM ƠN THẦY VÀ CÁC BẠN!}\\[2pt]
+    {\fontsize{7.2pt}{9.0pt}\selectfont\color{TextDark} Nhóm 5 rất mong nhận được những góp ý quý báu từ TS. Đào Duy Tuấn để hoàn thiện đồ án tốt nhất.}
   \end{tcolorbox}
 \end{frame}
 

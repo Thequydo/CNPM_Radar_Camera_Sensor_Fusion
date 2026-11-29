@@ -91,7 +91,7 @@
       ([shift={(3.90cm, -1.06cm)}]current page.north west) -- cycle;
       
     % 4. Tiêu đề slide (vừa vặn, không đè lên dải vàng và không đè lên số trang)
-    \node[anchor=west, text=white, font=\fontsize{11.2pt}{13.5pt}\selectfont\bfseries, text width=10.2cm, align=left] 
+    \node[anchor=west, text=white, font=\fontsize{10.5pt}{12.5pt}\selectfont\bfseries, text width=10.2cm, align=left] 
       at ([shift={(4.60cm, -0.53cm)}]current page.north west) {
       \insertframetitle
     };
@@ -192,7 +192,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 2: PHÂN CÔNG NHIỆM VỤ THÀNH VIÊN
 % ------------------------------------------------------------------------------
-\begin{frame}{Phân công Nhiệm vụ Thành viên \& Đóng góp Kỹ thuật}
+\begin{frame}{Phân công Nhiệm vụ \& Đóng góp Kỹ thuật}
   \vspace{-0.15cm}
   \renewcommand{\arraystretch}{1.40}
   \fontsize{7.8pt}{10.2pt}\selectfont
@@ -227,9 +227,9 @@
 \begin{frame}{Nội dung Báo cáo Tổng thể Đồ án}
   \vspace{0.25cm}
   \centering
-  \renewcommand{\arraystretch}{1.85}
-  {\fontsize{11.2pt}{16.0pt}\selectfont
-  \begin{tabular}{@{} r @{\hspace{0.55cm}} l @{}}
+  \renewcommand{\arraystretch}{1.80}
+  {\fontsize{10.2pt}{15.0pt}\selectfont
+  \begin{tabular}{@{} r @{\hspace{0.40cm}} l @{}}
     {\Large\bfseries\color{FacultyNavy}Phần I.} & \textbf{\color{DarkMain}Tính cấp thiết \& Yêu cầu Kỹ thuật Hệ thống (IEEE 830 SRS)} \\[0.08cm]
     {\Large\bfseries\color{FacultyNavy}Phần II.} & \textbf{\color{DarkMain}Thiết kế Kiến trúc \& Bộ Mô hình UML Kỹ nghệ Phần mềm} \\[0.08cm]
     {\Large\bfseries\color{FacultyNavy}Phần III.} & \textbf{\color{DarkMain}Mô hình Toán học \& Thuật toán Hợp nhất Cảm biến (Sensor Fusion)} \\[0.08cm]
@@ -322,7 +322,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 6: MỤC TIÊU HỆ THỐNG & YÊU CẦU KỸ THUẬT (IEEE 830 SRS)
 % ------------------------------------------------------------------------------
-\begin{frame}{Mục tiêu Hệ thống \& Yêu cầu Kỹ thuật (IEEE 830 SRS)}
+\begin{frame}{Mục tiêu Hệ thống \& Yêu cầu Kỹ thuật (SRS)}
   \vspace{-0.10cm}
   \begin{columns}[T, onlytextwidth]
     % Cột trái: 3 Mục tiêu trọng tâm
@@ -407,31 +407,31 @@
 \begin{frame}{Sơ đồ Kiến trúc Tổng thể Hệ thống 5 Tầng}
   \vspace{-0.20cm}
   \centering
-  \begin{tikzpicture}[scale=0.82, transform shape]
+  \begin{tikzpicture}[scale=0.80, transform shape]
     % Tầng 5: Presentation
-    \node[diagbox, text width=14.0cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=2.5pt] (L5) at (0, 2.8)
-      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries TẦNG 5: GIAO DIỆN NGƯỜI DÙNG \& GIÁM SÁT HMI (PyQt6)}\\[1pt]
-       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} Bố cục thích ứng linh hoạt ($1366\times 768$ / $1920\times 1080$) \textbar\ Màn hình Radar 2D Polar \textbar\ Âm thanh đa cấp \textbar\ Quản lý sự cố ca trực}};
+    \node[diagbox, text width=14.8cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=3.5pt] (L5) at (0, 3.3)
+      {{\fontsize{8.0pt}{9.5pt}\selectfont\bfseries TẦNG 5: GIAO DIỆN NGƯỜI DÙNG \& GIÁM SÁT HMI (PyQt6)}\\[2pt]
+       {\fontsize{6.8pt}{8.0pt}\selectfont\color{TextMuted} Bố cục thích ứng linh hoạt (1366x768 / 1920x1080) \textbar\ Màn hình Radar 2D Polar \textbar\ Âm thanh đa cấp \textbar\ Quản lý sự cố ca trực}};
 
     % Tầng 4: Persistence
-    \node[diagbox, text width=14.0cm, fill=white, inner sep=2.5pt] (L4) at (0, 1.4)
-      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries TẦNG 4: QUẢN LÝ DỮ LIỆU \& DỰ PHÒNG CSDL (DBProxy Failover)}\\[1pt]
-       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} Lớp bọc \code{DBProxyConnection} chuẩn hóa SQL \textbar\ Ưu tiên MySQL (XAMPP Port 3306) \textbar\ Tự động chuyển SQLite khi đứt mạng (0.6s)}};
+    \node[diagbox, text width=14.8cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=3.5pt] (L4) at (0, 1.65)
+      {{\fontsize{8.0pt}{9.5pt}\selectfont\bfseries TẦNG 4: QUẢN LÝ DỮ LIỆU \& DỰ PHÒNG CSDL (DBProxy Failover)}\\[2pt]
+       {\fontsize{6.8pt}{8.0pt}\selectfont\color{TextMuted} Lớp bọc \code{DBProxyConnection} chuẩn hóa SQL \textbar\ Ưu tiên MySQL (Port 3306) \textbar\ Tự động chuyển SQLite khi đứt mạng (0.6s)}};
 
     % Tầng 3: Core AI & Fusion
-    \node[diagbox, text width=14.0cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=2.5pt] (L3) at (0, 0.0)
-      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries TẦNG 3: XỬ LÝ CỐT LÕI \& HỢP NHẤT CẢM BIẾN (Core Sensor Fusion)}\\[1pt]
-       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} Nhận diện YOLOv8n ONNX Engine \textbar\ Ánh xạ không gian Pinhole Camera \textbar\ Bộ đệm trượt đồng bộ \textbar\ Đánh giá va chạm TTC \& FSM}};
+    \node[diagbox, text width=14.8cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=3.5pt] (L3) at (0, 0.0)
+      {{\fontsize{8.0pt}{9.5pt}\selectfont\bfseries TẦNG 3: XỬ LÝ CỐT LÕI \& HỢP NHẤT CẢM BIẾN (Core Sensor Fusion)}\\[2pt]
+       {\fontsize{6.8pt}{8.0pt}\selectfont\color{TextMuted} Nhận diện YOLOv8n ONNX Engine \textbar\ Ánh xạ không gian Pinhole \textbar\ Bộ đệm trượt đồng bộ \textbar\ Đánh giá va chạm TTC \& FSM}};
 
     % Tầng 2: Data Ingestion
-    \node[diagbox, text width=14.0cm, fill=white, inner sep=2.5pt] (L2) at (0, -1.4)
-      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries TẦNG 2: THU THẬP DỮ LIỆU \& XỬ LÝ ĐA LUỒNG (Data Acquisition)}\\[1pt]
-       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} \code{CameraThread} (OpenCV UVC 30 FPS) \textbar\ \code{RadarThread} (UART 256.000 bps Parser 28B) \textbar\ \code{AsyncDBLogger}}};
+    \node[diagbox, text width=14.8cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=3.5pt] (L2) at (0, -1.65)
+      {{\fontsize{8.0pt}{9.5pt}\selectfont\bfseries TẦNG 2: THU THẬP DỮ LIỆU \& XỬ LÝ ĐA LUỒNG (Data Acquisition)}\\[2pt]
+       {\fontsize{6.8pt}{8.0pt}\selectfont\color{TextMuted} \code{CameraThread} (OpenCV UVC 30 FPS) \textbar\ \code{RadarThread} (UART 256.000 bps Parser 28B) \textbar\ \code{AsyncDBLogger}}};
 
     % Tầng 1: Hardware
-    \node[diagbox, text width=14.0cm, fill=white, draw=DarkMain, text=TextDark, inner sep=2.5pt] (L1) at (0, -2.8)
-      {{\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} TẦNG 1: THIẾT BỊ PHẦN CỨNG \& CẢM BIẾN (Hardware \& Sensors)}\\[1pt]
-       {\fontsize{6.5pt}{7.6pt}\selectfont\color{TextMuted} Cảm biến Radar 24 GHz HLK-LD2450 \textbar\ IC chuyển đổi CH340/CP2102 COM5 \textbar\ Camera HD 1080p UVC USB}};
+    \node[diagbox, text width=14.8cm, fill=white, draw=DarkMain, line width=0.9pt, text=TextDark, inner sep=3.5pt] (L1) at (0, -3.3)
+      {{\fontsize{8.0pt}{9.5pt}\selectfont\bfseries\color{DarkMain} TẦNG 1: THIẾT BỊ PHẦN CỨNG \& CẢM BIẾN (Hardware \& Sensors)}\\[2pt]
+       {\fontsize{6.8pt}{8.0pt}\selectfont\color{TextMuted} Cảm biến Radar 24 GHz HLK-LD2450 \textbar\ IC chuyển đổi CH340/CP2102 COM5 \textbar\ Camera HD 1080p UVC USB}};
 
     % Mũi tên liên tầng
     \draw[flowarrow] (L1.north) -- (L2.south);
@@ -496,7 +496,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 10: KIẾN TRÚC ĐA LUỒNG PHẦN MỀM (PYQT6 MULTI-THREADING)
 % ------------------------------------------------------------------------------
-\begin{frame}{Kiến trúc Đa luồng Phần mềm (PyQt6 Multi-threading)}
+\begin{frame}{Kiến trúc Đa luồng Hệ thống (PyQt6 Threads)}
   \vspace{-0.20cm}
   \centering
   \begin{tikzpicture}[scale=0.90, transform shape]
@@ -617,7 +617,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 13: MÔ HÌNH CAMERA PINHOLE & ÁNH XẠ KHÔNG GIAN TỌA ĐỘ
 % ------------------------------------------------------------------------------
-\begin{frame}{Mô hình Camera Pinhole \& Ánh xạ Không gian Tọa độ}
+\begin{frame}{Mô hình Camera Pinhole \& Ánh xạ Không gian}
   \vspace{-0.15cm}
   \begin{columns}[T, onlytextwidth]
     \begin{column}{0.485\textwidth}
@@ -707,7 +707,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 15: MÁY TRẠNG THÁI CẢNH BÁO FSM & THUẬT TOÁN ĐÁNH GIÁ TTC
 % ------------------------------------------------------------------------------
-\begin{frame}{Máy Trạng thái Cảnh báo FSM \& Đánh giá Nguy cơ TTC}
+\begin{frame}{Máy Trạng thái Cảnh báo FSM \& Đánh giá TTC}
   \vspace{-0.20cm}
   \noindent{\fontsize{8.2pt}{10.0pt}\selectfont\bfseries\color{DarkMain} 1. Công thức Đánh giá Thời gian tới Va chạm (Time-to-Collision):}\par
   \vspace{0.02cm}
@@ -782,7 +782,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 17: SƠ ĐỒ KẾT NỐI PHẦN CỨNG & CẤU TRÚC GÓI TIN RADAR COM5
 % ------------------------------------------------------------------------------
-\begin{frame}{Sơ đồ Kết nối Phần cứng \& Cấu trúc Gói tin Radar COM5}
+\begin{frame}{Kết nối Phần cứng \& Cấu trúc Gói tin Radar COM5}
   \vspace{-0.20cm}
   \noindent{\fontsize{8.2pt}{9.8pt}\selectfont\bfseries\color{DarkMain} 1. Sơ đồ kết nối phần cứng thực tế qua cổng COM5:}\par
   \vspace{0.04cm}
@@ -825,7 +825,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 18: KIẾN TRÚC QUẢN LÝ DỮ LIỆU & DỰ PHÒNG DBPROXY FAILOVER
 % ------------------------------------------------------------------------------
-\begin{frame}{Kiến trúc Quản lý Dữ liệu \& Dự phòng DBProxy Failover}
+\begin{frame}{Quản lý Dữ liệu \& Dự phòng DBProxy Failover}
   \vspace{-0.20cm}
   \centering
   \begin{tikzpicture}[scale=0.90, transform shape]
@@ -944,7 +944,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 20: PHÂN QUYỀN TRUY CẬP (RBAC) & KIỂM SOÁT DỮ LIỆU CA TRỰC
 % ------------------------------------------------------------------------------
-\begin{frame}{Phân quyền Truy cập (RBAC) \& Kiểm soát Dữ liệu Ca trực}
+\begin{frame}{Phân quyền RBAC \& Quản lý Nhật ký Ca trực}
   \vspace{-0.15cm}
   \begin{columns}[T, onlytextwidth]
     \begin{column}{0.485\textwidth}
@@ -1052,42 +1052,49 @@
 % SLIDE 23: THỰC NGHIỆM PHẦN CỨNG CẢM BIẾN RADAR COM5
 % ------------------------------------------------------------------------------
 \begin{frame}{Thực nghiệm Đo kiểm Cảm biến Radar COM5}
-  \vspace{-0.15cm}
+  \vspace{-0.25cm}
   \begin{columns}[T, onlytextwidth]
-    % Cột trái: Hình ảnh đo kiểm
-    \begin{column}{0.50\textwidth}
+    % Cột trái: Hình ảnh đo kiểm thực tế hệ thống kết nối phần cứng COM5
+    \begin{column}{0.58\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
+        top=1pt, bottom=1pt, left=1pt, right=1pt
+      ]
+        \centering
+        \includegraphics[width=\linewidth, keepaspectratio]{figures/real_radar_com5_test.jpg}
+      \end{tcolorbox}
+      \vspace{2pt}
       \centering
-      \includegraphics[width=\textwidth, height=3.6cm, keepaspectratio]{figures/com5_real_test.png}\\[3pt]
-      {\fontsize{6.2pt}{7.5pt}\selectfont\color{TextMuted} Đọc liên tục tọa độ $X, Y$ và vận tốc $V$ qua cổng COM5 @ 256.000 bps}
+      {\fontsize{6.5pt}{7.8pt}\selectfont\color{TextMuted} Đo kiểm kết nối phần cứng Radar COM5 @ 256.000 bps \& bám bắt mục tiêu}
     \end{column}
 
     % Cột phải: 2 Khối thông số rõ ràng, gọn gàng, không tràn
-    \begin{column}{0.48\textwidth}
+    \begin{column}{0.40\textwidth}
       \begin{tcolorbox}[
         enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
+        top=3pt, bottom=3pt, left=5pt, right=5pt
       ]
-        {\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} Cấu hình Phần cứng Thực tế}\\[3pt]
-        {\fontsize{6.8pt}{8.4pt}\selectfont
+        {\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} Cấu hình Phần cứng Thực tế}\\[2pt]
+        {\fontsize{6.6pt}{8.0pt}\selectfont
         \begin{itemize}
           \item Cảm biến Radar 24 GHz FMCW HLK-LD2450.
           \item Giao tiếp UART tốc độ cao: \textbf{256.000 bps}.
-          \item Kết nối máy tính qua IC CH340 / CP2102 tại cổng \code{COM5}.
+          \item Kết nối máy tính qua IC CH340 / CP2102 COM5.
         \end{itemize}}
       \end{tcolorbox}
 
-      \vspace{0.10cm}
+      \vspace{0.08cm}
       \begin{tcolorbox}[
         enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
+        top=3pt, bottom=3pt, left=5pt, right=5pt
       ]
-        {\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} Kết quả Đo kiểm Thực nghiệm}\\[3pt]
-        {\fontsize{6.8pt}{8.4pt}\selectfont
+        {\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} Kết quả Đo kiểm Thực nghiệm}\\[2pt]
+        {\fontsize{6.6pt}{8.0pt}\selectfont
         \begin{itemize}
           \item Cự ly đo kiểm chính xác: \textbf{0.52 m đến 5.85 m}.
           \item Sai số khoảng cách trung bình: \textbf{$< 4.2$ cm}.
-          \item Tần số gửi gói tin: 10 Hz (100 ms/gói), kiểm tra CRC không mất gói.
-          \item Bắt kịp chuyển động người và xe ở vận tốc đến 45 km/h.
+          \item Tần số gửi gói tin: 10 Hz, không mất gói.
+          \item Bắt kịp chuyển động người và xe đến 45 km/h.
         \end{itemize}}
       \end{tcolorbox}
     \end{column}
@@ -1097,37 +1104,47 @@
 % ------------------------------------------------------------------------------
 % SLIDE 24: KIỂM CHỨNG MÔ PHỎNG DỮ LIỆU VIDEO GIAO THÔNG THỰC TẾ
 % ------------------------------------------------------------------------------
-\begin{frame}{Thử nghiệm Mô phỏng Tình huống Giao thông Thực tế}
-  \vspace{-0.15cm}
+\begin{frame}{Thử nghiệm Mô phỏng Giao thông Thực tế}
+  \vspace{-0.25cm}
   \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.52\textwidth}
-      \centering
-      \includegraphics[width=\textwidth, height=4.6cm, keepaspectratio]{figures/operator_1920_alert.png}
-    \end{column}
-
-    \begin{column}{0.46\textwidth}
+    % Cột trái: Hình ảnh nhận diện xe thực tế trên đường phố
+    \begin{column}{0.58\textwidth}
       \begin{tcolorbox}[
         enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
+        top=1pt, bottom=1pt, left=1pt, right=1pt
       ]
-        {\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} Kịch bản Thử nghiệm (Nexar Dataset)}\\[3pt]
-        {\fontsize{6.8pt}{8.4pt}\selectfont
+        \centering
+        \includegraphics[width=\linewidth, keepaspectratio]{figures/real_traffic_nexar_test.jpg}
+      \end{tcolorbox}
+      \vspace{2pt}
+      \centering
+      {\fontsize{6.5pt}{7.8pt}\selectfont\color{TextMuted} Nhận diện phương tiện giao thông thực tế \& ước lượng khoảng cách hợp nhất}
+    \end{column}
+
+    % Cột phải: Kịch bản và hiệu quả cảnh báo
+    \begin{column}{0.40\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
+        top=3pt, bottom=3pt, left=5pt, right=5pt
+      ]
+        {\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} Kịch bản Thử nghiệm (Nexar Dataset)}\\[2pt]
+        {\fontsize{6.6pt}{8.0pt}\selectfont
         \begin{itemize}
           \item Xe máy / ô tô cắt ngang đầu xe bất ngờ ở cự ly gần.
           \item Người đi bộ qua đường trong điều kiện thiếu sáng ban đêm.
         \end{itemize}}
       \end{tcolorbox}
 
-      \vspace{0.12cm}
+      \vspace{0.08cm}
       \begin{tcolorbox}[
         enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
-        top=4pt, bottom=4pt, left=6pt, right=6pt
+        top=3pt, bottom=3pt, left=5pt, right=5pt
       ]
-        {\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} Hiệu quả Cảnh báo Sớm}\\[3pt]
-        {\fontsize{6.8pt}{8.4pt}\selectfont
+        {\fontsize{7.8pt}{9.2pt}\selectfont\bfseries\color{DarkMain} Hiệu quả Cảnh báo Sớm}\\[2pt]
+        {\fontsize{6.6pt}{8.0pt}\selectfont
         \begin{itemize}
           \item Tỷ lệ phát hiện đối tượng chính xác: \textbf{95.2\%}.
-          \item Hệ thống kích hoạt chuông cảnh báo âm thanh trước thời điểm va chạm \textbf{2.1 giây}, bảo đảm thời gian vàng để tài xế phản xạ an toàn.
+          \item Hệ thống kích hoạt chuông cảnh báo trước va chạm \textbf{2.1 giây}, bảo đảm an toàn.
         \end{itemize}}
       \end{tcolorbox}
     \end{column}
@@ -1187,7 +1204,7 @@
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 26: ĐÓNG GÓI PHÁT HÀNH & KẾ HOẠCH HOÀN THIỆN ĐỒ ÁN
+% SLIDE 26: LỜI CẢM ƠN
 % ------------------------------------------------------------------------------
 \begin{frame}{Lời Cảm ơn}
   \vspace{1.2cm}
@@ -1195,9 +1212,9 @@
   \begin{tcolorbox}[
     enhanced, colback=white, colframe=DarkMain, boxrule=1.2pt, arc=4.0pt,
     width=13.0cm, halign=center, valign=center,
-    top=18pt, bottom=18pt, left=12pt, right=12pt
+    top=24pt, bottom=24pt, left=12pt, right=12pt
   ]
-    {\fontsize{13.5pt}{17.5pt}\selectfont\bfseries\color{DarkMain} XIN CHÂN THÀNH CẢM ƠN THẦY VÀ CÁC BẠN!}
+    {\fontsize{16.0pt}{22.0pt}\selectfont\bfseries\color{DarkMain} CẢM ƠN ĐÃ LẮNG NGHE!}
   \end{tcolorbox}
 \end{frame}
 

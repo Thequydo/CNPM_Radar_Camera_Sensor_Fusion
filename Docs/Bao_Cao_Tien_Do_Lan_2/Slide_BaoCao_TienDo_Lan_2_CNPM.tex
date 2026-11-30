@@ -165,7 +165,7 @@
     % 9. Tên đề tài chính (chữ vàng nổi bật, căn lề gọn gàng)
     \node[anchor=north west, text=FacultyYellow, font=\fontsize{13.5pt}{18.0pt}\selectfont\bfseries, text width=10.2cm] 
       at ([shift={(1.0cm, -2.95cm)}]current page.north west) {
-      HỆ THỐNG GIÁM SÁT GIAO THÔNG VÀ CẢNH BÁO SỚM VA CHẠM BẰNG HỢP NHẤT RADAR 24 GHz VÀ CAMERA
+      HỆ THỐNG GIÁM SÁT GIAO THÔNG VÀ CẢNH BÁO SỚM VA CHẠM BẰNG TÍCH HỢP RADAR 24 GHz VÀ CAMERA
     };
 
     % 10. Thông tin Giảng viên & Sinh viên
@@ -205,7 +205,7 @@
       \toprule[1.0pt]
       Thành viên & Phụ trách & Sản phẩm chính & Tỷ lệ \\
       \midrule[0.5pt]
-      Ngô Quang Thế & Thị giác, fusion, phần cứng & YOLOv8n, giải mã UART, fusion và TTC & 34\% \\
+      Ngô Quang Thế & Thị giác, tích hợp, phần cứng & YOLOv8n, giải mã UART, tích hợp và TTC & 34\% \\
       Lê Anh Khoa & Giao diện HMI & PyQt6 đa luồng, radar 2D, xuất báo cáo & 33\% \\
       Huỳnh Ngọc Tịnh Phong & Kiến trúc, dữ liệu & Kiến trúc 5 tầng, DBProxy, RBAC & 33\% \\
       \bottomrule[1.0pt]
@@ -228,9 +228,9 @@
       \setlength{\itemsep}{5pt}
       \item \color{DarkMain} Bài toán và yêu cầu hệ thống
       \item \color{DarkMain} Kiến trúc và mô hình UML
-      \item \color{DarkMain} Thuật toán hợp nhất cảm biến
+      \item \color{DarkMain} Thuật toán tích hợp cảm biến
       \item \color{DarkMain} Triển khai hệ thống
-      \item \color{DarkMain} Kết quả và kế hoạch tiếp theo
+      \item \color{DarkMain} Kết quả thực nghiệm
     \end{enumerate}}
   \end{tcolorbox}
 \end{frame}
@@ -298,7 +298,7 @@
     width=14.5cm, halign=center, top=5pt, bottom=5pt, left=8pt, right=8pt
   ]
     {\fontsize{8.5pt}{11.0pt}\selectfont\bfseries\color{FacultyNavy}
-    Kết luận: Hợp nhất hai cảm biến để cảnh báo sớm khi $TTC < 2,0\text{ s}$.}
+    Kết luận: Tích hợp hai cảm biến để cảnh báo sớm khi $TTC < 2,0\text{ s}$.}
   \end{tcolorbox}
 \end{frame}
 
@@ -381,7 +381,7 @@
 
     % Tầng 3: Core AI & Fusion
     \node[diagbox, text width=14.5cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=4.0pt] (L3) at (0, 0.0)
-      {{\fontsize{8.2pt}{9.8pt}\selectfont\bfseries TẦNG 3: XỬ LÝ VÀ HỢP NHẤT}\\[1.5pt]
+      {{\fontsize{8.2pt}{9.8pt}\selectfont\bfseries TẦNG 3: XỬ LÝ VÀ TÍCH HỢP}\\[1.5pt]
        {\fontsize{7.0pt}{8.4pt}\selectfont\color{TextMuted} YOLOv8n, ánh xạ pinhole, bộ đệm trượt, TTC + FSM}};
 
     % Tầng 2: Data Acquisition
@@ -573,7 +573,7 @@
       \begin{minipage}{14.5cm}
         \centering
         {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN III}\\[0.25cm]
-        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} THUẬT TOÁN HỢP NHẤT CẢM BIẾN}
+        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} THUẬT TOÁN TÍCH HỢP CẢM BIẾN}
       \end{minipage}
     };
   \end{tikzpicture}
@@ -606,7 +606,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 14: QUY TRÌNH HỢP NHẤT
 % ------------------------------------------------------------------------------
-\begin{frame}{Quy trình hợp nhất}
+\begin{frame}{Quy trình tích hợp cảm biến}
   \vspace{-0.20cm}
   \centering
   \begin{tikzpicture}[scale=0.86, transform shape]
@@ -640,11 +640,11 @@
 
     % Khối kết quả minh họa
     \node[diagbox, text width=3.6cm, fill=white, draw=DarkMain, line width=0.9pt] (out) at (4.5, 0.4)
-      {{\fontsize{7.2pt}{8.5pt}\selectfont\bfseries Kết quả hợp nhất}\\[1pt]
+      {{\fontsize{7.2pt}{8.5pt}\selectfont\bfseries Kết quả tích hợp}\\[1pt]
        {\fontsize{6.5pt}{7.5pt}\selectfont\color{TextMuted} $d = 2,85\text{ m} \;\cdot\; v = -1,5\text{ m/s}$\\[1pt]$TTC = 1,9\text{ s} \rightarrow$ \textbf{Báo động}}};
 
     \draw[flowarrow] (fuse.east) -| (out.north)
-      node[pos=0.35, above=2.0pt, font=\fontsize{6.2pt}{7.2pt}\selectfont, fill=white, inner sep=1.5pt] {Cặp đối tượng hợp nhất};
+      node[pos=0.35, above=2.0pt, font=\fontsize{6.2pt}{7.2pt}\selectfont, fill=white, inner sep=1.5pt] {Cặp đối tượng tích hợp};
   \end{tikzpicture}
   
   \vspace{0.20cm}
@@ -910,7 +910,7 @@
       \begin{minipage}{14.5cm}
         \centering
         {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN V}\\[0.25cm]
-        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} KẾT QUẢ VÀ KẾ HOẠCH TIẾP THEO}
+        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} KẾT QUẢ THỰC NGHIỆM}
       \end{minipage}
     };
   \end{tikzpicture}
@@ -1056,7 +1056,7 @@
         {\fontsize{7.5pt}{11.5pt}\selectfont
         \begin{itemize}
           \setlength{\itemsep}{3pt}
-          \item \textbf{Ghép cặp fusion:} $\mathcal{O}(N \cdot M)$, $N \le 3$ mục tiêu, $M \le 10$ khung YOLO, dưới 1,2 ms/khung.
+          \item \textbf{Ghép cặp tích hợp:} $\mathcal{O}(N \cdot M)$, $N \le 3$ mục tiêu, $M \le 10$ khung YOLO, dưới 1,2 ms/khung.
           \item \textbf{Bộ đệm trượt:} $\mathcal{O}(1)$ mỗi thao tác.
         \end{itemize}}
       \end{tcolorbox}
@@ -1086,7 +1086,7 @@
     {\fontsize{8.5pt}{13.5pt}\selectfont
     \begin{itemize}
       \setlength{\itemsep}{5pt}
-      \item \textbf{Đã làm:} Kiến trúc 5 tầng, fusion radar--camera, cảnh báo 3 mức, CSDL dự phòng, phân quyền RBAC.
+      \item \textbf{Đã làm:} Kiến trúc 5 tầng, tích hợp radar--camera, cảnh báo 3 mức, CSDL dự phòng, phân quyền RBAC.
       \item \textbf{Kết quả:} Đạt 4/4 chỉ tiêu SRS đã đo (FPS, độ trễ, khoảng cách, chuyển CSDL).
       \item \textbf{Tiếp theo:} Kiểm thử đa mục tiêu và ngoài thực địa $\cdot$ Hoàn thiện cảnh báo và nhật ký $\cdot$ Chốt báo cáo cuối kỳ.
     \end{itemize}}

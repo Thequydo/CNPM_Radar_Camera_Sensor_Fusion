@@ -43,7 +43,7 @@
     "mysql_database": "traffic_radar_db",
     "debug_radar_speed": false,
     "debug_radar_mode": true,
-    "remembered_username": "admin",
-    "remembered_password": "admin123",
-    "remember_login": true
+    "remembered_username": "",
+    "remembered_password": "",
+    "remember_login": false
 }

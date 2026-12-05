@@ -1,3 +1,6 @@
+% !TeX TS-program = xelatex
+% !TeX encoding = UTF-8
+%!TEX program = xelatex
 \documentclass[aspectratio=169, 10pt]{beamer}
 
 % ==============================================================================
@@ -163,9 +166,9 @@
       ([shift={(1.0cm, -2.55cm)}]current page.north west) -- ([shift={(10.5cm, -2.55cm)}]current page.north west);
 
     % 9. Tên đề tài chính (chữ vàng nổi bật, căn lề gọn gàng)
-    \node[anchor=north west, text=FacultyYellow, font=\fontsize{13.5pt}{18.0pt}\selectfont\bfseries, text width=10.2cm] 
+    \node[anchor=north west, text=FacultyYellow, font=\fontsize{14.0pt}{19.0pt}\selectfont\bfseries, text width=10.2cm] 
       at ([shift={(1.0cm, -2.95cm)}]current page.north west) {
-      HỆ THỐNG GIÁM SÁT GIAO THÔNG VÀ CẢNH BÁO SỚM VA CHẠM BẰNG TÍCH HỢP RADAR 24 GHz VÀ CAMERA
+      PHẦN MỀM CẢNH BÁO VA CHẠM TÍCH HỢP RADAR VÀ CAMERA
     };
 
     % 10. Thông tin Giảng viên & Sinh viên
@@ -190,7 +193,32 @@
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 2: PHÂN CÔNG NHIỆM VỤ
+% SLIDE 2: CÁC CẢI TIẾN HỆ THỐNG SO VỚI BÁO CÁO LẦN 1
+% ------------------------------------------------------------------------------
+\begin{frame}{Các cải tiến hệ thống so với Báo cáo lần 1}
+  \vspace{-0.35cm}
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=14.5cm, top=6pt, bottom=6pt, left=10pt, right=10pt
+  ]
+    {\fontsize{7.8pt}{11.4pt}\selectfont
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabularx}{\textwidth}{@{} >{\bfseries\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\centering\arraybackslash\bfseries}p{2.4cm} @{}}
+      \toprule[1.0pt]
+      Phân hệ kỹ thuật & Báo cáo Lần 1 (Tiến độ $\approx 50\%$) & Cải tiến ở Lần 2 (Tiến độ $\approx 70\%$) & Hiệu quả kỹ thuật \\
+      \midrule[0.5pt]
+      Lọc nhiễu \& Báo giả & Radar dội tín hiệu, báo giả liên tục do tường, bàn ghế & Thuật toán học nền tĩnh 5s + Lọc Kalman đa mục tiêu & Triệt tiêu hoàn toàn báo giả vật tĩnh \\
+      Đánh giá va chạm & Cảnh báo thụ động theo cự ly cố định $d$ & Tích hợp chỉ số động $TTC = \frac{d}{-v_r}$ + Máy trạng thái 3 mức & Cảnh báo sớm, chống rung giật trạng thái \\
+      Cơ sở dữ liệu\\(DBProxy) & Chỉ dùng SQLite cục bộ; dễ khoá tệp khi tải cao & Kiến trúc kép (MySQL chính + SQLite phụ); DBProxy tự động chuyển trong 0,6 s & Không gián đoạn ghi vết sự cố ($100\%$) \\
+      Xử lý đa luồng & Đọc cảm biến làm nghẽn UI, gián đoạn khung hình & Tách 4 QThread độc lập (Camera, Radar, Fusion, Render UI) & Độ trễ $< 48\text{ ms}$, ổn định $\ge 30\text{ FPS}$ \\
+      \bottomrule[1.0pt]
+    \end{tabularx}}
+  \end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 3: PHÂN CÔNG NHIỆM VỤ
 % ------------------------------------------------------------------------------
 \begin{frame}{Phân công nhiệm vụ và đóng góp kỹ thuật}
   \vspace{-0.15cm}
@@ -273,7 +301,7 @@
 % ------------------------------------------------------------------------------
 % SLIDE 5: MỖI CẢM BIẾN CÓ HẠN CHẾ RIÊNG
 % ------------------------------------------------------------------------------
-\begin{frame}{Mỗi cảm biến có hạn chế riêng}
+\begin{frame}{Hạn chế của mỗi cảm biến riêng lẻ}
   \vspace{-0.15cm}
   \centering
   \begin{tcolorbox}[
@@ -298,7 +326,7 @@
     width=14.5cm, halign=center, top=5pt, bottom=5pt, left=8pt, right=8pt
   ]
     {\fontsize{8.5pt}{11.0pt}\selectfont\bfseries\color{FacultyNavy}
-    Kết luận: Tích hợp hai cảm biến để cảnh báo sớm khi $TTC < 2,0\text{ s}$.}
+    Kết luận: Tích hợp hai cảm biến giúp bù trừ nhược điểm, nhận diện chính xác và đo cự ly tin cậy để cảnh báo va chạm.}
   \end{tcolorbox}
 \end{frame}
 
@@ -807,9 +835,9 @@
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 19: CƠ SỞ DỮ LIỆU 5 BẢNG (ERD)
+% SLIDE 20: THIẾT KẾ CƠ SỞ DỮ LIỆU (ERD 5 BẢNG)
 % ------------------------------------------------------------------------------
-\begin{frame}{Cơ sở dữ liệu 5 bảng}
+\begin{frame}{Thiết kế cơ sở dữ liệu (ERD 5 bảng)}
   \vspace{-0.20cm}
   \centering
   \begin{tikzpicture}[scale=0.85, transform shape]
@@ -851,7 +879,7 @@
     width=14.5cm, halign=center, top=4pt, bottom=4pt, left=8pt, right=8pt
   ]
     {\fontsize{7.5pt}{9.5pt}\selectfont
-    Khóa ngoại toàn vẹn: \texttt{incidents.user\_id} và \texttt{login\_log.user\_id} $\rightarrow$ \texttt{users.id}.}
+    Ràng buộc khóa ngoại: \texttt{incidents.user\_id} và \texttt{login\_log.user\_id} $\rightarrow$ \texttt{users.id}.}
   \end{tcolorbox}
 \end{frame}
 
@@ -926,22 +954,22 @@
 \begin{frame}{Giao diện giám sát}
   \vspace{-0.20cm}
   \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.68\textwidth}
+    \begin{column}{0.65\textwidth}
       \begin{tcolorbox}[
         enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=0pt,
         top=1pt, bottom=1pt, left=1pt, right=1pt
       ]
         \centering
-        \includegraphics[width=\linewidth, height=5.1cm, keepaspectratio]{figures/dashboard_live_lan1.png}
+        \includegraphics[width=\linewidth, height=5.0cm, keepaspectratio]{figures/dashboard_live_lan1.png}
       \end{tcolorbox}
       \vspace{2pt}
       \centering
       {\fontsize{6.5pt}{8.0pt}\selectfont\color{TextMuted} Ảnh thực tế: Live Camera (Iriun) + Radar HLK-LD2450 (COM5) phát hiện mục tiêu 1,11 m}
     \end{column}
 
-    \begin{column}{0.30\textwidth}
+    \begin{column}{0.33\textwidth}
       \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=3.0pt,
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
         top=6pt, bottom=6pt, left=6pt, right=6pt
       ]
         {\fontsize{7.5pt}{11.5pt}\selectfont
@@ -960,47 +988,33 @@
 % SLIDE 23: ĐO KIỂM RADAR TRÊN COM5 (ẢNH TERMINAL SLIDE TIẾN ĐỘ LẦN 1 CẮT NÉT)
 % ------------------------------------------------------------------------------
 \begin{frame}{Đo kiểm radar trên COM5}
-  \vspace{-0.25cm}
-  \centering
-  \begin{tcolorbox}[
-    enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=0pt,
-    width=14.5cm, top=1pt, bottom=1pt, left=1pt, right=1pt
-  ]
-    \centering
-    \includegraphics[width=14.3cm, height=3.0cm, keepaspectratio]{figures/radar_com5_clean_lan1.png}
-  \end{tcolorbox}
-  \vspace{1pt}
-  {\fontsize{6.2pt}{7.5pt}\selectfont\color{TextMuted} Dữ liệu UART cổng COM5 @ 256 000 bps giải mã liên tục tọa độ (X, Y) và vận tốc V}
-
-  \vspace{0.15cm}
+  \vspace{-0.20cm}
   \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.32\textwidth}
+    \begin{column}{0.65\textwidth}
       \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=3.0pt,
-        halign=center, top=5pt, bottom=5pt, left=4pt, right=4pt
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=0pt,
+        top=1pt, bottom=1pt, left=1pt, right=1pt
       ]
-        {\fontsize{9.5pt}{11.5pt}\selectfont\bfseries\color{DarkMain} 0,52 -- 5,85 m}\\[2pt]
-        {\fontsize{6.8pt}{8.5pt}\selectfont\color{TextMuted} Khoảng cách đo kiểm\\[1pt]Sai số TB $< 4,2\text{ cm}$ ($N = 50$)}
+        \centering
+        \includegraphics[width=\linewidth, height=4.8cm, keepaspectratio]{figures/radar_com5_clean_lan1.png}
       \end{tcolorbox}
+      \vspace{2pt}
+      \centering
+      {\fontsize{6.5pt}{8.0pt}\selectfont\color{TextMuted} Ảnh thực tế: Mở cổng COM5 @ 256 000 bps đọc liên tục tọa độ X, Y, V}
     \end{column}
 
-    \begin{column}{0.32\textwidth}
+    \begin{column}{0.33\textwidth}
       \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=3.0pt,
-        halign=center, top=5pt, bottom=5pt, left=4pt, right=4pt
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
+        top=6pt, bottom=6pt, left=6pt, right=6pt
       ]
-        {\fontsize{9.5pt}{11.5pt}\selectfont\bfseries\color{DarkMain} 10 Hz / 256 000 bps}\\[2pt]
-        {\fontsize{6.8pt}{8.5pt}\selectfont\color{TextMuted} Tần số gửi gói tin UART\\[1pt]Không mất gói (10 000 gói)}
-      \end{tcolorbox}
-    \end{column}
-
-    \begin{column}{0.32\textwidth}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=3.0pt,
-        halign=center, top=5pt, bottom=5pt, left=4pt, right=4pt
-      ]
-        {\fontsize{9.5pt}{11.5pt}\selectfont\bfseries\color{DarkMain} Đến 45 km/h}\\[2pt]
-        {\fontsize{6.8pt}{8.5pt}\selectfont\color{TextMuted} Vận tốc bắt kịp mục tiêu\\[1pt]Người đi bộ và phương tiện}
+        {\fontsize{7.5pt}{11.5pt}\selectfont
+        \begin{itemize}
+          \setlength{\itemsep}{4pt}
+          \item \textbf{0,52 -- 5,85 m:} Cự ly đo kiểm chính xác (sai số TB $< 4,2\text{ cm}$, $N = 50$).
+          \item \textbf{10 Hz / 256k bps:} Tần số gửi gói tin UART, nhận đủ 10 000 gói ($0\%$ mất).
+          \item \textbf{Đến 45 km/h:} Bắt kịp chuyển động người đi bộ và xe cộ.
+        \end{itemize}}
       \end{tcolorbox}
     \end{column}
   \end{columns}
@@ -1010,52 +1024,39 @@
 % SLIDE 24: THỬ NGHIỆM TRÊN VIDEO GIAO THÔNG (NEXAR) (ẢNH SLIDE TIẾN ĐỘ LẦN 1)
 % ------------------------------------------------------------------------------
 \begin{frame}{Thử nghiệm trên video giao thông (Nexar)}
-  \vspace{-0.25cm}
-  \centering
-  \begin{tcolorbox}[
-    enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=0pt,
-    width=14.5cm, top=1pt, bottom=1pt, left=1pt, right=1pt
-  ]
-    \centering
-    \includegraphics[width=14.3cm, height=3.0cm, keepaspectratio]{figures/nexar_live_lan1.png}
-  \end{tcolorbox}
-  \vspace{1pt}
-  {\fontsize{6.2pt}{7.5pt}\selectfont\color{TextMuted} Thử nghiệm trên Nexar Collision Dataset $\cdot$ Khoảng cách đồng bộ từ radar mô phỏng/thực nghiệm}
-
-  \vspace{0.15cm}
+  \vspace{-0.20cm}
   \begin{columns}[T, onlytextwidth]
-    \begin{column}{0.32\textwidth}
+    \begin{column}{0.65\textwidth}
       \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=3.0pt,
-        halign=center, top=5pt, bottom=5pt, left=4pt, right=4pt
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=0pt,
+        top=1pt, bottom=1pt, left=1pt, right=1pt
       ]
-        {\fontsize{9.5pt}{11.5pt}\selectfont\bfseries\color{DarkMain} Ban đêm / Ngã tư}\\[2pt]
-        {\fontsize{6.8pt}{8.5pt}\selectfont\color{TextMuted} Kịch bản cắt ngang cự ly gần\\[1pt]và người đi bộ qua đường}
+        \centering
+        \includegraphics[width=\linewidth, height=4.8cm, keepaspectratio]{figures/nexar_live_lan1.png}
       \end{tcolorbox}
+      \vspace{2pt}
+      \centering
+      {\fontsize{6.5pt}{8.0pt}\selectfont\color{TextMuted} Thử nghiệm trên Nexar Dataset $\cdot$ Khoảng cách đồng bộ từ radar}
     \end{column}
 
-    \begin{column}{0.32\textwidth}
+    \begin{column}{0.33\textwidth}
       \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=3.0pt,
-        halign=center, top=5pt, bottom=5pt, left=4pt, right=4pt
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
+        top=6pt, bottom=6pt, left=6pt, right=6pt
       ]
-        {\fontsize{9.5pt}{11.5pt}\selectfont\bfseries\color{DarkMain} 95,2\% / 29,5 FPS}\\[2pt]
-        {\fontsize{6.8pt}{8.5pt}\selectfont\color{TextMuted} Tỷ lệ nhận diện đúng\\[1pt]trên 250 khung hình thử nghiệm}
-      \end{tcolorbox}
-    \end{column}
-
-    \begin{column}{0.32\textwidth}
-      \begin{tcolorbox}[
-        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=3.0pt,
-        halign=center, top=5pt, bottom=5pt, left=4pt, right=4pt
-      ]
-        {\fontsize{9.5pt}{11.5pt}\selectfont\bfseries\color{DarkMain} TTC = 1,5 s}\\[2pt]
-        {\fontsize{6.8pt}{8.5pt}\selectfont\color{TextMuted} Kích hoạt Báo động đỏ\\[1pt]ngay khi đạt ngưỡng nguy hiểm}
+        {\fontsize{7.5pt}{11.5pt}\selectfont
+        \begin{itemize}
+          \setlength{\itemsep}{4pt}
+          \item \textbf{Ban đêm / Ngã tư:} Ô tô áp sát $3,8\text{ m}$ và người đi bộ qua đường.
+          \item \textbf{95,2\% / 29,5 FPS:} Tỷ lệ nhận diện đúng trên 250 khung hình.
+          \item \textbf{TTC = 1,5 s:} Kích hoạt Báo động đỏ ngay khi nguy hiểm.
+        \end{itemize}}
       \end{tcolorbox}
     \end{column}
   \end{columns}
 \end{frame}
 
+% ------------------------------------------------------------------------------
 % SLIDE 25: HIỆU NĂNG TRÊN MÁY THƯỜNG
 % ------------------------------------------------------------------------------
 \begin{frame}{Hiệu năng trên máy thường}
@@ -1108,27 +1109,7 @@
 \end{frame}
 
 % ------------------------------------------------------------------------------
-% SLIDE 26: KẾT LUẬN VÀ KẾ HOẠCH TIẾP THEO
-% ------------------------------------------------------------------------------
-\begin{frame}{Kết luận và kế hoạch tiếp theo}
-  \vspace{-0.15cm}
-  \centering
-  \begin{tcolorbox}[
-    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
-    width=14.5cm, top=8pt, bottom=8pt, left=10pt, right=10pt
-  ]
-    {\fontsize{8.5pt}{13.5pt}\selectfont
-    \begin{itemize}
-      \setlength{\itemsep}{5pt}
-      \item \textbf{Đã làm:} Kiến trúc 5 tầng, tích hợp radar--camera, cảnh báo 3 mức, CSDL dự phòng, phân quyền RBAC.
-      \item \textbf{Kết quả:} Hoàn thành 10/10 yêu cầu chức năng (FR) và đạt 8/8 chỉ tiêu kỹ thuật SRS.
-      \item \textbf{Tiếp theo:} Kiểm thử đa mục tiêu và ngoài thực địa $\cdot$ Hoàn thiện cảnh báo và nhật ký $\cdot$ Chốt báo cáo cuối kỳ.
-    \end{itemize}}
-  \end{tcolorbox}
-\end{frame}
-
-% ------------------------------------------------------------------------------
-% SLIDE 27: CẢM ƠN
+% SLIDE 26: CẢM ƠN
 % ------------------------------------------------------------------------------
 \begin{frame}{Lời cảm ơn}
   \vspace{0.80cm}

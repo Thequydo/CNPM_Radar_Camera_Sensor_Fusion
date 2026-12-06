@@ -30,7 +30,7 @@
     "offset_x_m": 0.0,
     "offset_y_m": 0.0,
     "detector_model_path": "models/yolov8n.onnx",
-    "detector_conf_threshold": 0.38,
+    "detector_conf_threshold": 0.5,
     "detector_iou_threshold": 0.45,
     "auth_pbkdf2_iterations": 100000,
     "max_failed_logins": 5,
@@ -42,7 +42,7 @@
     "mysql_password": "",
     "mysql_database": "traffic_radar_db",
     "debug_radar_speed": false,
-    "debug_radar_mode": true,
+    "debug_radar_mode": false,
     "remembered_username": "",
     "remembered_password": "",
     "remember_login": false

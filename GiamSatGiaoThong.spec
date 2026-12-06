@@ -1,17 +1,20 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+
+BASE_DIR = SPECPATH
 
 a = Analysis(
-    ['C:/DAIHOC/CNPM_Project/main.py'],
-    pathex=['C:/DAIHOC/CNPM_Project'],
+    [os.path.join(BASE_DIR, 'main.py')],
+    pathex=[BASE_DIR],
     binaries=[],
     datas=[
-        ('C:/DAIHOC/CNPM_Project/radar_icon.ico', '.'),
-        ('C:/DAIHOC/CNPM_Project/radar_icon.png', '.'),
-        ('C:/DAIHOC/CNPM_Project/radar_logo_cyan.png', '.'),
-        ('C:/DAIHOC/CNPM_Project/checkmark.png', '.'),
-        ('C:/DAIHOC/CNPM_Project/config.json', '.'),
-        ('C:/DAIHOC/CNPM_Project/background.json', '.'),
-        ('C:/DAIHOC/CNPM_Project/models', 'models'),
+        (os.path.join(BASE_DIR, 'radar_icon.ico'), '.'),
+        (os.path.join(BASE_DIR, 'radar_icon.png'), '.'),
+        (os.path.join(BASE_DIR, 'radar_logo_cyan.png'), '.'),
+        (os.path.join(BASE_DIR, 'checkmark.png'), '.'),
+        (os.path.join(BASE_DIR, 'config.json'), '.'),
+        (os.path.join(BASE_DIR, 'background.json'), '.'),
+        (os.path.join(BASE_DIR, 'models'), 'models'),
     ],
     hiddenimports=[
         'pymysql',
@@ -36,8 +39,8 @@ a = Analysis(
         'settings_dialog',
         'simulation_player',
         'snapshot_dialog',
-        'sound_player',
         'sound_worker',
+        'ui_helpers',
         'PIL',
         'PIL.Image',
         'PIL.ImageDraw',
@@ -71,5 +74,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='C:/DAIHOC/CNPM_Project/radar_icon.ico',
+    icon=os.path.join(BASE_DIR, 'radar_icon.ico'),
 )

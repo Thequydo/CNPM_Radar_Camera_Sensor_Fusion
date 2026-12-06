@@ -102,10 +102,13 @@ CREATE TABLE IF NOT EXISTS `system_settings` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
--- NẠP DỮ LIỆU TÀI KHOẢN KHỞI TẠO (USERS BAN ĐẦU)
+-- TÀI KHOẢN KHỞI TẠO (TÙY CHỌN CHO DEMO/KIỂM THỬ)
+-- Mặc định hệ thống KHÔNG tạo sẵn tài khoản cố định (tuân thủ yêu cầu bảo mật
+-- SEC-01: bắt buộc tạo tài khoản Admin mới ở lần khởi chạy đầu tiên).
+-- Nếu cần nạp nhanh tài khoản mẫu để demo, bỏ dấu comment (--) ở khối dưới:
 -- -----------------------------------------------------------------------------
-INSERT INTO `users` (`id`, `username`, `password_hash`, `salt`, `full_name`, `role`, `is_locked`, `failed_attempts`, `created_at`) VALUES
-(1, 'admin', 'b482e891d55ba69de6aba50658c4f16ae8cbbdcb8d7564a5018b358df700b1c1', 'c2065e4f6e6fe2f69093721718583715', 'Quản trị viên Kỹ thuật', 'admin', 0, 0, '2026-11-10 16:34:30'),
-(3, 'ngoquangthe123', 'b514ce027acacc090eb2a4e2cb773b32f60e0a9559b734d5febffb2cea8439d7', '4b168b7a23b85371d970766b8f5619fb', 'Ngô Quang Thế', 'operator', 0, 0, '2026-11-20 08:07:46'),
-(8, 'phong123', '5224c6d05978e517831b890b15d417972ea04085a43d07f15bdc065e70c4a2bf', '1fd15dd61c64793fd1a8b753e3206300', 'Huỳnh Ngọc Tịnh Phong', 'operator', 0, 0, '2026-11-27 10:15:27')
-ON DUPLICATE KEY UPDATE `full_name`=VALUES(`full_name`);
+-- INSERT INTO `users` (`id`, `username`, `password_hash`, `salt`, `full_name`, `role`, `is_locked`, `failed_attempts`, `created_at`) VALUES
+-- (1, 'admin', 'b482e891d55ba69de6aba50658c4f16ae8cbbdcb8d7564a5018b358df700b1c1', 'c2065e4f6e6fe2f69093721718583715', 'Quản trị viên Kỹ thuật', 'admin', 0, 0, '2026-11-10 16:34:30'),
+-- (3, 'ngoquangthe123', 'b514ce027acacc090eb2a4e2cb773b32f60e0a9559b734d5febffb2cea8439d7', '4b168b7a23b85371d970766b8f5619fb', 'Ngô Quang Thế', 'operator', 0, 0, '2026-11-20 08:07:46'),
+-- (8, 'phong123', '5224c6d05978e517831b890b15d417972ea04085a43d07f15bdc065e70c4a2bf', '1fd15dd61c64793fd1a8b753e3206300', 'Huỳnh Ngọc Tịnh Phong', 'operator', 0, 0, '2026-11-27 10:15:27')
+-- ON DUPLICATE KEY UPDATE `full_name`=VALUES(`full_name`);

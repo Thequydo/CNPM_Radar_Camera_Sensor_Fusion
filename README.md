@@ -39,7 +39,7 @@ Hệ thống là giải pháp tích hợp cảm biến sóng milimet 24GHz (**Hi
 
 ### 2.1. Yêu cầu hệ thống:
 - Hệ điều hành: Windows 10 / Windows 11 (64-bit).
-- Python: Phiên bản **Python 3.13** (`C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe`).
+- Python: Phiên bản **Python 3.11+** (khuyến nghị **Python 3.13** 64-bit).
 - Cảm biến phần cứng (khi chạy thực tế):
   * Cảm biến Radar HLK-LD2450 (giao tiếp qua mạch chuyển đổi USB-UART CP2102/CH340, baudrate 256000).
   * Camera USB độ phân giải tối thiểu 1280x720 (hoặc Iriun Webcam / webcam tích hợp).
@@ -47,8 +47,8 @@ Hệ thống là giải pháp tích hợp cảm biến sóng milimet 24GHz (**Hi
 ### 2.2. Cài đặt thư viện phụ thuộc:
 Mở PowerShell hoặc Command Prompt và thực hiện:
 ```cmd
-cd /d C:\CNPM_Project
-"C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe" -m pip install -r requirements.txt
+cd CNPM_Radar_Camera_Sensor_Fusion
+python -m pip install -r requirements.txt
 ```
 
 ---
@@ -66,8 +66,7 @@ run_app.bat
 ```
 Hoặc chạy trực tiếp bằng dòng lệnh:
 ```cmd
-cd /d C:\CNPM_Project
-"C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe" main.py
+python main.py
 ```
 
 ### 3.3. Các thao tác chính trên giao diện:
@@ -105,24 +104,24 @@ run_test_radar.bat
 ```
 Hoặc dòng lệnh:
 ```cmd
-"C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe" test_radar.py COM5 --calibrate
+python test_radar.py COM5 --calibrate
 ```
 
 ### 4.2. Công cụ đánh giá nghiệm thu chuẩn NFR-05 (eval_accuracy.py):
 Đo đạc sai số khoảng cách so với thước đo laser (ngưỡng $\le \pm 5\text{ cm}$) và tỉ lệ nhận diện Camera YOLOv8 (ngưỡng $\ge 90\%$):
 ```cmd
-"C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe" tools/eval_accuracy.py
+python tools/eval_accuracy.py
 ```
 
 ### 4.3. Công cụ sinh kịch bản mô phỏng đồng bộ (generate_scenario.py):
 Sinh tệp video MP4 và dữ liệu Radar CSV đồng bộ để phục vụ phát lại độc lập:
 ```cmd
-"C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe" tools/generate_scenario.py
+python tools/generate_scenario.py
 ```
 
-### 4.4. Chạy toàn bộ 33 ca kiểm thử tự động (PyTest):
+### 4.4. Chạy toàn bộ 53 ca kiểm thử tự động (PyTest):
 ```cmd
-"C:\Users\Lenovo\AppData\Local\Programs\Python\Python313\python.exe" -m pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 ---

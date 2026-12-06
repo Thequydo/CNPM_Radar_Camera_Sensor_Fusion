@@ -5,6 +5,7 @@ Các thành phần giao diện phụ trợ (Dialogs, Icons, Background Widget) c
 """
 
 import os
+import sys
 import ctypes
 from ctypes import byref, c_int, sizeof
 

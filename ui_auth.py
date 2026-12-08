@@ -21,7 +21,7 @@ from PyQt6.QtGui import (
     QImage, QPixmap, QFont, QColor, QIcon, QPainter, QPen, QAction,
     QBrush, QRadialGradient, QLinearGradient, QPolygonF
 )
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QPointF, QRectF, QDate, QEvent
+from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QPointF, QRectF, QDate, QEvent
 
 from config import (
     CAPTURES_DIR, LOGS_DIR, DANGER_DISTANCE_M, WARN_DISTANCE_M,
@@ -38,6 +38,18 @@ from alert_engine import AlertStateMachine, AlertSeverity, IncidentAggregator
 from sound_worker import SoundWorker
 from async_logger import AsyncLogWorker
 import database
+
+
+class _DBHealthWorker(QThread):
+    """Luồng nền kiểm tra trạng thái kết nối MySQL mà không làm đơ giao diện."""
+    result_ready = pyqtSignal(dict)
+
+    def run(self):
+        try:
+            info = database.probe_and_update_db_status(timeout_sec=0.4)
+            self.result_ready.emit(info)
+        except Exception:
+            pass
 from login_dialog import (
     LoginDialog, FirstRunSetupDialog, UserManagementDialog, ChangePasswordDialog, RegisterDialog
 )
@@ -710,14 +722,8 @@ class AuthPagesMixin:
             self.act_user_mgmt.setVisible(is_admin)
 
         # Cập nhật huy hiệu trạng thái Cơ sở dữ liệu (MySQL / SQLite)
-        if hasattr(self, 'db_status_label'):
-            db_info = database.get_active_db_info()
-            if db_info.get("is_mysql"):
-                self.db_status_label.setText(f"<font color='#10B981'>●</font> CSDL: MySQL ({db_info.get('mysql_database')})")
-                self.db_status_label.setToolTip(f"Đang kết nối CSDL MySQL tại {db_info.get('mysql_host')}:{db_info.get('mysql_port')}")
-            else:
-                self.db_status_label.setText("<font color='#F59E0B'>●</font> CSDL: SQLite Cục bộ")
-                self.db_status_label.setToolTip("MySQL chưa kết nối - Bật XAMPP (Port 3306) để chuyển sang MySQL")
+        self._apply_db_status_badge(database.get_active_db_info())
+        self._check_db_health_async()
 
         # Cập nhật danh sách tài khoản cho bộ lọc sự cố (Lưu riêng theo từng tài khoản)
         if hasattr(self, 'combo_user_filter'):
@@ -805,4 +811,24 @@ class AuthPagesMixin:
             self.stack.setCurrentIndex(0)
             apply_dark_titlebar(self)
             ensure_window_resizable(self)
+
+    def _apply_db_status_badge(self, db_info: dict):
+        """Cập nhật huy hiệu trạng thái CSDL trên thanh tiêu đề (MySQL / SQLite)."""
+        if not hasattr(self, 'db_status_label') or not isinstance(db_info, dict):
+            return
+        if db_info.get("is_mysql"):
+            self.db_status_label.setText(f"<font color='#10B981'>●</font> CSDL: MySQL ({db_info.get('mysql_database')})")
+            self.db_status_label.setToolTip(f"Đang kết nối CSDL MySQL tại {db_info.get('mysql_host')}:{db_info.get('mysql_port')}")
+        else:
+            self.db_status_label.setText("<font color='#F59E0B'>●</font> CSDL: SQLite Cục bộ")
+            self.db_status_label.setToolTip("MySQL chưa kết nối - Bật XAMPP (Port 3306) để chuyển sang MySQL")
+
+    def _check_db_health_async(self):
+        """Khởi chạy kiểm tra kết nối MySQL ở luồng nền nếu chưa có luồng nào đang chạy."""
+        worker = getattr(self, '_db_health_worker', None)
+        if worker is not None and worker.isRunning():
+            return
+        self._db_health_worker = _DBHealthWorker(self)
+        self._db_health_worker.result_ready.connect(self._apply_db_status_badge)
+        self._db_health_worker.start()
 

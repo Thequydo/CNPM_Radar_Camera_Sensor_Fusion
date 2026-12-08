@@ -91,6 +91,11 @@ class MainWindow(
         self.calib_timer = QTimer(self)
         self.calib_timer.timeout.connect(self._on_calib_tick)
 
+        # Bộ đếm kiểm tra trạng thái kết nối CSDL (MySQL / SQLite) mỗi 3 giây ở luồng nền
+        self.db_health_timer = QTimer(self)
+        self.db_health_timer.timeout.connect(self._check_db_health_async)
+        self.db_health_timer.start(3000)
+
         # Khởi tạo CSDL & nạp cấu hình
         try:
             database.init_db()
@@ -189,6 +194,11 @@ class MainWindow(
                 self.sound_worker.stop()
             if hasattr(self, 'calib_timer') and self.calib_timer.isActive():
                 self.calib_timer.stop()
+            if hasattr(self, 'db_health_timer') and self.db_health_timer.isActive():
+                self.db_health_timer.stop()
+            worker = getattr(self, '_db_health_worker', None)
+            if worker is not None and worker.isRunning():
+                worker.wait(500)
         except Exception as e:
             try:
                 with open(os.path.join(LOGS_DIR, "app.log"), "a", encoding="utf-8") as f:

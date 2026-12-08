@@ -14,6 +14,7 @@ Bao gồm:
 import os
 import csv
 import time
+import socket
 import secrets
 import hashlib
 import hmac
@@ -203,6 +204,47 @@ def get_active_db_info() -> dict:
         "mysql_last_error": _mysql_last_error,
         "sqlite_path": DB_PATH
     }
+
+
+def probe_and_update_db_status(timeout_sec: float = 0.4) -> dict:
+    """
+    Kiểm tra nhanh tình trạng kết nối MySQL Server theo thời gian thực (non-blocking với timeout ngắn).
+    Nếu MySQL vừa được bật hoặc vừa bị ngắt, tự động cập nhật _active_backend và trả về thông tin mới nhất.
+    """
+    global _active_backend, _is_mysql_server_available, _last_mysql_check_time, _mysql_last_error
+    cfg = get_config()
+    backend_pref = cfg.get("db_backend", "mysql")
+
+    if backend_pref != "mysql" or pymysql is None:
+        _active_backend = "sqlite"
+        return get_active_db_info()
+
+    host = cfg.get("mysql_host", "127.0.0.1")
+    port = int(cfg.get("mysql_port", 3306))
+
+    reachable = False
+    try:
+        with socket.create_connection((host, port), timeout=timeout_sec):
+            reachable = True
+    except Exception:
+        reachable = False
+
+    if reachable:
+        if _active_backend != "mysql":
+            _last_mysql_check_time = 0.0
+            _is_mysql_server_available = True
+            _mysql_last_error = ""
+            try:
+                init_db()
+            except Exception as e:
+                _mysql_last_error = str(e)
+    else:
+        _active_backend = "sqlite"
+        _is_mysql_server_available = False
+        _mysql_last_error = f"Không thể kết nối MySQL tại {host}:{port}"
+        _last_mysql_check_time = time.time()
+
+    return get_active_db_info()
 
 
 def sync_sqlite_to_mysql():

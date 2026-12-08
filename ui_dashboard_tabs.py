@@ -375,6 +375,8 @@ class DashboardTabsMixin:
         hot_log_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         self.hot_log_table = QTableWidget(0, 4)
+        self.hot_log_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.hot_log_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.hot_log_table.verticalHeader().setVisible(False)
         self.hot_log_table.setHorizontalHeaderLabels(["Ngày giờ", "Đối tượng", "Khoảng cách", "Mức độ"])
         hl_hdr = self.hot_log_table.horizontalHeader()
@@ -467,6 +469,7 @@ class DashboardTabsMixin:
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
         self.audit_table = QTableWidget(0, 8)
+        self.audit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.audit_table.setHorizontalHeaderLabels([
             "ID", "Tài khoản", "Thời gian", "Đối tượng", "Cự ly (m)", "Tốc độ (km/h)", "TTC (s)", "Mức độ"
         ])
@@ -659,6 +662,8 @@ class DashboardTabsMixin:
         dbg_layout.addWidget(self.check_cfg_debug_radar)
 
         self.radar_debug_table = QTableWidget(3, 5)
+        self.radar_debug_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.radar_debug_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.radar_debug_table.setHorizontalHeaderLabels(["Đối tượng", "X (m)", "Y (m)", "V (km/h)", "Trạng thái"])
         rd_hdr = self.radar_debug_table.horizontalHeader()
         rd_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)

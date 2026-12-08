@@ -231,6 +231,8 @@ class SettingsDialog(QDialog):
         t3_layout.addWidget(QLabel("<b>Danh sách tài khoản hệ thống (Phân quyền RBAC):</b>"))
 
         self.user_table = QTableWidget(0, 4)
+        self.user_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.user_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.user_table.setHorizontalHeaderLabels(["ID", "Tên đăng nhập", "Họ và tên", "Vai trò (Role)"])
         self.user_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         t3_layout.addWidget(self.user_table)

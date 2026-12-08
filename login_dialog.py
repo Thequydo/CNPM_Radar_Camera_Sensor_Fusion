@@ -409,6 +409,7 @@ class UserManagementDialog(QDialog):
         layout.addWidget(lbl_header)
 
         self.table = QTableWidget(0, 6)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setHorizontalHeaderLabels(["ID", "Tên đăng nhập", "Họ và tên", "Vai trò", "Trạng thái", "Ngày tạo"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)

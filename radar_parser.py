@@ -492,6 +492,10 @@ class BackgroundModel:
         self._calib_cell_counts: Dict[Tuple[int, int], int] = {}
         self._calib_cell_sums: Dict[Tuple[int, int], List[float]] = {}
 
+        # Bộ học nền tự động thích nghi (cho người dùng thường không có nút hiệu chuẩn)
+        self._auto_candidates: Dict[Tuple[int, int], Dict[str, Any]] = {}
+        self._auto_point_last_seen: Dict[Tuple[float, float], float] = {}
+
         self.load()
 
     def _cell_key(self, x_m: float, y_m: float) -> Tuple[int, int]:
@@ -598,9 +602,96 @@ class BackgroundModel:
         """Loại bỏ tất cả các mục tiêu trùng với nền"""
         return [t for t in targets if not self.is_background(t)]
 
+    def update_auto_background(
+        self,
+        targets: List[RadarTarget],
+        now: float,
+        hold_sec: float = 8.0,
+        min_frames: int = 40,
+        max_speed_kmh: float = 0.35,
+        expire_sec: float = 4.0,
+    ) -> int:
+        """
+        Tự động học các điểm phản xạ tĩnh đứng yên liên tục >= hold_sec
+        và tự động xóa khi xe bắt đầu di chuyển (ego-motion) hoặc điểm nền biến mất > expire_sec.
+        """
+        seen_static = set()
+        added = 0
+        removed = 0
+        moving_count = 0
+
+        for t in targets:
+            if not getattr(t, "valid", True):
+                continue
+            spd = abs(float(t.speed_kmh))
+            if spd >= 3.5:
+                moving_count += 1
+            if spd > max_speed_kmh:
+                continue
+
+            # Làm mới thời gian thấy cho điểm nền tự động hiện có nếu vẫn đứng yên
+            for pt in list(self._auto_point_last_seen.keys()):
+                if math.hypot(t.x_m - pt[0], t.y_m - pt[1]) <= self.tolerance_m:
+                    self._auto_point_last_seen[pt] = now
+
+            key = self._cell_key(t.x_m, t.y_m)
+            if self.is_background(t):
+                continue
+            seen_static.add(key)
+            cand = self._auto_candidates.get(key)
+            if cand is None:
+                self._auto_candidates[key] = {
+                    "first_t": now,
+                    "last_t": now,
+                    "count": 1,
+                    "sx": t.x_m,
+                    "sy": t.y_m,
+                }
+            else:
+                cand["last_t"] = now
+                cand["count"] += 1
+                cand["sx"] += t.x_m
+                cand["sy"] += t.y_m
+                if (now - cand["first_t"]) >= hold_sec and cand["count"] >= min_frames:
+                    mx = round(cand["sx"] / cand["count"], 4)
+                    my = round(cand["sy"] / cand["count"], 4)
+                    pt = (mx, my)
+                    self.points.append(pt)
+                    self._auto_point_last_seen[pt] = now
+                    self._auto_candidates.pop(key, None)
+                    added += 1
+
+        # Khi xe đang chạy (nhiều mục tiêu chuyển động tương đối >= 3.5 km/h), xóa ngay nền tự học cũ
+        if moving_count >= 2 and self._auto_point_last_seen:
+            for pt in list(self._auto_point_last_seen.keys()):
+                if pt in self.points:
+                    self.points.remove(pt)
+                    removed += 1
+            self._auto_point_last_seen.clear()
+            self._auto_candidates.clear()
+        else:
+            # Tự động hết hạn các điểm nền tự học nếu không còn đứng yên > expire_sec
+            expired_pts = [pt for pt, ts in self._auto_point_last_seen.items() if (now - ts) > expire_sec]
+            for pt in expired_pts:
+                self._auto_point_last_seen.pop(pt, None)
+                if pt in self.points:
+                    self.points.remove(pt)
+                    removed += 1
+
+        # Xóa ứng viên nếu biến mất > 1.5s (chỉ là người đi ngang/dừng tạm)
+        stale = [k for k, c in self._auto_candidates.items() if k not in seen_static and (now - c["last_t"]) > 1.5]
+        for k in stale:
+            self._auto_candidates.pop(k, None)
+
+        if added > 0 or removed > 0:
+            self.save()
+        return added
+
     def clear(self) -> None:
         """Xóa toàn bộ điểm nền và cập nhật tệp lưu trữ"""
         self._calibrating = False
+        self._auto_candidates.clear()
+        self._auto_point_last_seen.clear()
         self.points.clear()
         self.save()
 
@@ -1233,6 +1324,10 @@ class RadarPipeline:
                 self.background.finish_calibration()
             self.last_raw_status = raw_status_list
             return []
+
+        # 2b. Tự động học nền thích nghi cho vật tĩnh đứng yên liên tục >= 8s (không cần bấm nút)
+        if bool(self.cfg.get("auto_background_enabled", True)):
+            self.background.update_auto_background(in_range, now=now)
 
         # 3. Loại bỏ các mục tiêu trùng với nền tĩnh trước khi đưa vào Tracker
         # Nền tĩnh chỉ áp dụng khi background.json tồn tại và có điểm

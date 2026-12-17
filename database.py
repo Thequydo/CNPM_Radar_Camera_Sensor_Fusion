@@ -574,7 +574,7 @@ def create_initial_admin(username: str, password: str, full_name: str = "Quản 
         return False, "Mật khẩu quản trị viên phải có độ dài tối thiểu 6 ký tự."
 
     cfg = get_config()
-    iters = int(cfg.get("auth_pbkdf2_iterations", 100000))
+    iters = int(cfg.get("auth_pbkdf2_iterations", 600000))
     pwd_hash, salt = hash_password_pbkdf2(password, iterations=iters)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -615,7 +615,7 @@ def authenticate_user(username: str, password: str) -> Tuple[bool, Optional[dict
     """
     username = username.strip()
     cfg = get_config()
-    iters = int(cfg.get("auth_pbkdf2_iterations", 100000))
+    iters = int(cfg.get("auth_pbkdf2_iterations", 600000))
     max_failed = int(cfg.get("max_failed_logins", 5))
     lock_duration_sec = int(cfg.get("lockout_duration_sec", 300))
 
@@ -662,6 +662,13 @@ def authenticate_user(username: str, password: str) -> Tuple[bool, Optional[dict
         pwd_match = False
         if salt:
             pwd_match = verify_password_pbkdf2(password, stored_hash, salt, iterations=iters)
+            if not pwd_match and iters != 100000:
+                if verify_password_pbkdf2(password, stored_hash, salt, iterations=100000):
+                    pwd_match = True
+                    # Tự động nâng cấp tài khoản 100k vòng cũ lên chuẩn mới (600k vòng)
+                    new_hash, new_salt = hash_password_pbkdf2(password, iterations=iters)
+                    cursor.execute("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?", (new_hash, new_salt, uid))
+                    conn.commit()
         else:
             # Fallback tương thích dữ liệu cũ: nếu tài khoản cũ chưa có salt, kiểm tra SHA256 cũ rồi tự nâng cấp
             old_hash = hashlib.sha256(f"DUT_23KTMT1_RADAR_CAMERA_FUSION_2026:{password}:DUT_23KTMT1_RADAR_CAMERA_FUSION_2026".encode('utf-8')).hexdigest()
@@ -726,7 +733,7 @@ def create_user(
         return False, "Vai trò không hợp lệ (chỉ chấp nhận 'admin' hoặc 'operator')."
 
     cfg = get_config()
-    iters = int(cfg.get("auth_pbkdf2_iterations", 100000))
+    iters = int(cfg.get("auth_pbkdf2_iterations", 600000))
     pwd_hash, salt = hash_password_pbkdf2(password, iterations=iters)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -760,7 +767,7 @@ def register_user(
         return False, "Mật khẩu phải có độ dài tối thiểu 6 ký tự."
 
     cfg = get_config()
-    iters = int(cfg.get("auth_pbkdf2_iterations", 100000))
+    iters = int(cfg.get("auth_pbkdf2_iterations", 600000))
     pwd_hash, salt = hash_password_pbkdf2(password, iterations=iters)
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -796,7 +803,7 @@ def reset_user_password(
         return False, "Mật khẩu mới phải có tối thiểu 6 ký tự."
 
     cfg = get_config()
-    iters = int(cfg.get("auth_pbkdf2_iterations", 100000))
+    iters = int(cfg.get("auth_pbkdf2_iterations", 600000))
     pwd_hash, salt = hash_password_pbkdf2(new_password, iterations=iters)
 
     with get_connection() as conn:
@@ -925,7 +932,7 @@ def change_user_password(username: str, old_password: str, new_password: str) ->
         return False, f"Mật khẩu cũ không chính xác: {err_msg}"
 
     cfg = get_config()
-    iters = int(cfg.get("auth_pbkdf2_iterations", 100000))
+    iters = int(cfg.get("auth_pbkdf2_iterations", 600000))
     pwd_hash, salt = hash_password_pbkdf2(new_password, iterations=iters)
 
     with get_connection() as conn:

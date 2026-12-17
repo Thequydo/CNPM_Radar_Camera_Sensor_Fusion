@@ -61,20 +61,13 @@ class SoundWorker:
                 muted = self._is_muted
                 sev = self._current_severity
 
-            if muted or sev == AlertSeverity.SAFE:
+            if muted or sev != AlertSeverity.DANGER:
                 time.sleep(0.05)
                 continue
 
-            if sev == AlertSeverity.WARN:
-                # Mức VÀNG: Bíp ngắn (800 Hz, 100 ms) mỗi 1.5 giây
-                self._play_beep(freq=800, duration_ms=100)
-                self._sleep_interruptible(1.4)
-            elif sev == AlertSeverity.DANGER:
-                # Mức ĐỎ: Bíp dồn dập (1600 Hz, 150 ms) mỗi 0.4 giây
-                self._play_beep(freq=1600, duration_ms=150)
-                self._sleep_interruptible(0.25)
-            else:
-                time.sleep(0.05)
+            # Chỉ phát còi liên tục khi đạt mức ĐỎ (Nguy cơ va chạm)
+            self._play_beep(freq=1600, duration_ms=150)
+            self._sleep_interruptible(0.25)
 
     def _sleep_interruptible(self, duration_sec: float) -> None:
         steps = int(duration_sec / 0.05)

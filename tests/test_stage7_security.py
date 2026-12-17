@@ -136,3 +136,33 @@ def test_protect_last_admin_and_prevent_self_locking(temp_db):
     ok_del_last, msg = database.delete_user("admin", 999, admin_id)
     assert ok_del_last is False
     assert "Quản trị viên cuối cùng" in msg
+
+
+def test_legacy_100k_pbkdf2_auto_upgrades_to_600k(temp_db, monkeypatch):
+    """Tài khoản băm theo 100.000 vòng cũ vẫn đăng nhập được và tự động nâng cấp lên 600.000 vòng."""
+    monkeypatch.setattr(database, "get_config", lambda: {
+        "auth_pbkdf2_iterations": 600000,
+        "max_failed_logins": 5,
+        "lockout_duration_sec": 300,
+    })
+    old_hash, old_salt = database.hash_password_pbkdf2("LegacyPass!99", iterations=100000)
+    with database.get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO users (username, password_hash, salt, full_name, role, is_locked, failed_attempts, created_at) "
+            "VALUES (?, ?, ?, ?, 'operator', 0, 0, '2026-01-01 00:00:00')",
+            ("legacy_op", old_hash, old_salt, "Legacy Operator"),
+        )
+        conn.commit()
+
+    ok, user_data, _ = database.authenticate_user("legacy_op", "LegacyPass!99")
+    assert ok is True
+    assert user_data["username"] == "legacy_op"
+
+    with database.get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT password_hash, salt FROM users WHERE username = 'legacy_op'")
+        new_hash, new_salt = cur.fetchone()
+
+    assert new_hash != old_hash
+    assert database.verify_password_pbkdf2("LegacyPass!99", new_hash, new_salt, iterations=600000) is True

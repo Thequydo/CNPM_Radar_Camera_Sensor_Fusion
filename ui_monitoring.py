@@ -30,9 +30,12 @@ from config import (
 )
 from radar_parser import RadarWorker, RadarTarget, get_available_ports
 from camera_worker import CameraWorker, get_available_cameras
-from simulation_player import SimulationPlayer
+from simulation_player import SimulationPlayer, SessionRecorder
 from detector_worker import DetectorWorker, Detection
-from fusion_engine import FusionEngine, FusedObject, draw_fused_annotations
+from fusion_engine import (
+    FusionEngine, FusedObject, draw_fused_annotations,
+    assess_camera_visibility, apply_fog_simulation
+)
 from radar_canvas import RadarCanvas
 from alert_engine import AlertStateMachine, AlertSeverity, IncidentAggregator
 from sound_worker import SoundWorker
@@ -70,13 +73,23 @@ class MonitoringMixin:
             hfov_deg=float(config_manager.get("camera_hfov_deg", 65.0)),
             offset_x_m=float(config_manager.get("offset_x_m", 0.0)),
             offset_y_m=float(config_manager.get("offset_y_m", 0.0)),
-            invert_radar_x=bool(config_manager.get("invert_radar_x", True))
+            invert_radar_x=bool(config_manager.get("invert_radar_x", True)),
+            yaw_offset_deg=float(config_manager.get("yaw_offset_deg", 0.0)),
+            assoc_mode=str(config_manager.get("fusion_assoc_mode", "mahalanobis")),
         )
+        self._refresh_fusion_mode_badge()
+        self._last_radar_rx_t = 0.0
+        self._cam_vis_state = ("NORMAL", 100.0, 100.0)
+        self._last_vis_check_t = 0.0
+        self._reset_peak_incident_snapshot()
 
         self.radar_worker = RadarWorker(is_simulation=is_sim)
         self.radar_worker.targets_ready.connect(self._on_radar_targets_ready)
         self.radar_worker.raw_status_ready.connect(self._on_raw_status_ready)
         self.radar_worker.status_changed.connect(self._on_radar_status_changed)
+
+        # Bộ ghi phiên đo thật MP4 + CSV đồng bộ
+        self.session_recorder = SessionRecorder()
 
         # Luồng phát lại Video thật + Radar CSV đồng bộ cho Chế độ mô phỏng
         self.sim_player = SimulationPlayer()
@@ -210,7 +223,11 @@ class MonitoringMixin:
             os.path.abspath(os.path.join(os.path.dirname(CAPTURES_DIR), "..", "captures")),
         ]
         for c in candidates:
-            if os.path.isdir(os.path.join(c, "nexar_samples")) or os.path.isdir(os.path.join(c, "scenario")):
+            if (
+                os.path.isdir(os.path.join(c, "nexar_samples"))
+                or os.path.isdir(os.path.join(c, "scenario"))
+                or os.path.isdir(os.path.join(c, "custom_scenarios"))
+            ):
                 return c
         return CAPTURES_DIR
 
@@ -220,6 +237,48 @@ class MonitoringMixin:
             return
         self.combo_sim_scenario.clear()
         captures_dir = self._resolve_captures_dir()
+
+        # 0. Các phiên đo thật đã ghi (recorded_sessions/*.mp4 + .csv)
+        rec_dir = os.path.join(captures_dir, "recorded_sessions")
+        if os.path.isdir(rec_dir):
+            for fname in sorted(os.listdir(rec_dir), reverse=True):
+                if not fname.lower().endswith((".mp4", ".avi")):
+                    continue
+                vpath = os.path.join(rec_dir, fname)
+                cpath = os.path.splitext(vpath)[0] + ".csv"
+                self.combo_sim_scenario.addItem(f"[Đo thật COM5] {fname}", {
+                    "video": vpath,
+                    "csv": cpath if os.path.exists(cpath) else "",
+                    "alert_start": 0.0,
+                })
+
+        # 0b. Bộ video giao thông bổ sung (captures/custom_scenarios/*.mp4 + .csv)
+        custom_dir = os.path.join(captures_dir, "custom_scenarios")
+        custom_labels = {
+            "14371710_1280_720_60fps.mp4": "Người đi bộ qua đường",
+            "13858526-hd_1920_1080_50fps.mp4": "Đêm mưa",
+            "pedestrians_summer_street.mp4": "Phố người đi bộ",
+            "project_video.mp4": "Cao tốc nắng",
+            "challenge_video.mp4": "Hầm cầu bóng râm",
+            "harder_challenge_video.mp4": "Đường đèo ngoằn ngoèo",
+            "ju1.mp4": "Đường phố đa làn 1",
+            "ju2.mp4": "Đường phố đông đúc 2",
+            "test1.mp4": "Cao tốc góc cao",
+            "test_video.mp4": "Cao tốc ngắn",
+        }
+        if os.path.isdir(custom_dir):
+            for fname in sorted(os.listdir(custom_dir)):
+                if not fname.lower().endswith((".mp4", ".avi", ".mkv")):
+                    continue
+                vpath = os.path.join(custom_dir, fname)
+                cpath = os.path.splitext(vpath)[0] + ".csv"
+                desc = custom_labels.get(fname, "")
+                item_lbl = f"[Bộ bổ sung · {desc}] {fname}" if desc else f"[Bộ bổ sung] {fname}"
+                self.combo_sim_scenario.addItem(item_lbl, {
+                    "video": vpath,
+                    "csv": cpath if os.path.exists(cpath) else "",
+                    "alert_start": 0.0,
+                })
 
         # 1. Đọc danh sách video Nexar đã tải
         nexar_root = os.path.join(captures_dir, "nexar_samples", "train")
@@ -394,6 +453,8 @@ class MonitoringMixin:
         self.btn_start.setEnabled(False)
         self.btn_stop.setEnabled(True)
         self.check_sim.setEnabled(False)
+        if hasattr(self, "btn_record_session"):
+            self.btn_record_session.setEnabled(True)
 
         if hasattr(self, 'btn_monitor_toggle'):
             self.btn_monitor_toggle.setText("Dừng giám sát")
@@ -427,7 +488,114 @@ class MonitoringMixin:
         if hasattr(self, 'radar_canvas'):
             self.radar_canvas.set_monitoring(True)
 
+    def _is_admin_session(self) -> bool:
+        """Kiểm tra phiên hiện tại có quyền Quản trị viên hay không (mặc định True nếu test độc lập chưa đăng nhập)."""
+        sess = getattr(self, "user_session", None)
+        if sess is None:
+            return True
+        return str(sess.get("role", "")).lower() == "admin"
+
+    def _toggle_session_recording(self):
+        """Bắt đầu / dừng ghi đồng thời video Camera (.mp4) và dữ liệu Radar (.csv)."""
+        if not self._is_admin_session():
+            return
+        if not hasattr(self, "session_recorder"):
+            return
+        if not self.session_recorder.is_recording:
+            if not getattr(self, "is_monitoring", False):
+                return
+            out_dir = os.path.join(self._resolve_captures_dir(), "recorded_sessions")
+            fshape = self.current_frame.shape[:2] if getattr(self, "current_frame", None) is not None else None
+            fps_val = self.current_fps if getattr(self, "current_fps", 0.0) >= 5.0 else 30.0
+            self.session_recorder.start(out_dir, frame_shape=fshape, fps=fps_val)
+            if hasattr(self, "btn_record_session"):
+                self.btn_record_session.setText("⏹ Dừng ghi")
+                self.btn_record_session.setStyleSheet(
+                    "QPushButton { background-color: #B45309; color: #FFFFFF; border: 1px solid #F59E0B; "
+                    "border-radius: 5px; padding: 5px 10px; font-size: 11px; font-weight: 700; }"
+                )
+        else:
+            info = self.session_recorder.stop()
+            if hasattr(self, "btn_record_session"):
+                self.btn_record_session.setText("⏺ Ghi phiên đo")
+                self.btn_record_session.setStyleSheet(
+                    "QPushButton { background-color: #1E293B; color: #E2E8F0; border: 1px solid #475569; "
+                    "border-radius: 5px; padding: 5px 10px; font-size: 11px; font-weight: 600; } "
+                    "QPushButton:hover:enabled { background-color: #334155; } "
+                    "QPushButton:disabled { color: #64748B; border-color: #334155; }"
+                )
+            self._refresh_sim_scenarios()
+            if info.get("recorded"):
+                show_info_dialog(
+                    self,
+                    "Đã lưu phiên đo thật",
+                    f"Đã lưu {info['frames']} khung hình và {info['radar_rows']} dòng Radar:\n"
+                    f"- Video: {os.path.basename(info['mp4'])}\n"
+                    f"- Radar CSV: {os.path.basename(info['csv'])}\n\n"
+                    "Phiên đo đã được thêm vào danh sách trong tab Mô phỏng để phát lại bất cứ lúc nào."
+                )
+
+    def _refresh_fusion_mode_badge(
+        self,
+        camera_degraded: bool = False,
+        has_radar: bool = False,
+        has_rcs_assist: bool = False,
+    ) -> None:
+        """Cập nhật badge chế độ ghép cặp hiện tại ở thanh trạng thái (chỉ hiện với Quản trị viên)."""
+        if not hasattr(self, "fusion_mode_badge"):
+            return
+        if not self._is_admin_session():
+            self.fusion_mode_badge.setVisible(False)
+            return
+        self.fusion_mode_badge.setVisible(True)
+        if camera_degraded and has_radar:
+            self.fusion_mode_badge.setText("Dự phòng: Ưu tiên Radar (Camera mờ/tối)")
+            self.fusion_mode_badge.setStyleSheet(
+                "background-color: #78350F; color: #FCD34D; border: 1px solid #D97706; "
+                "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
+            )
+        elif has_rcs_assist:
+            self.fusion_mode_badge.setText("Giữ dấu Camera (Che khuất RCS)")
+            self.fusion_mode_badge.setStyleSheet(
+                "background-color: #713F12; color: #FDE047; border: 1px solid #EAB308; "
+                "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
+            )
+        elif getattr(self, "fusion_engine", None) and self.fusion_engine.assoc_mode == "ai_mlp":
+            self.fusion_mode_badge.setText("Ghép cặp: AI (MLP + Hungarian)")
+            self.fusion_mode_badge.setStyleSheet(
+                "background-color: #1E1B4B; color: #C4B5FD; border: 1px solid #6366F1; "
+                "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
+            )
+        else:
+            self.fusion_mode_badge.setText("Ghép cặp: Mahalanobis + Hungarian")
+            self.fusion_mode_badge.setStyleSheet(
+                "background-color: #0F2942; color: #7DD3FC; border: 1px solid #0284C7; "
+                "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
+            )
+
+    def _toggle_ai_assoc_mode(self, checked: bool) -> None:
+        """Bật/tắt chế độ ghép cặp AI Pairwise MLP để đối chứng trực tiếp với Mahalanobis (chỉ Quản trị viên)."""
+        if not self._is_admin_session():
+            return
+        mode = "ai_mlp" if checked else "mahalanobis"
+        if hasattr(self, "fusion_engine"):
+            self.fusion_engine.set_assoc_mode(mode)
+        config_manager.update({"fusion_assoc_mode": mode})
+        self._refresh_fusion_mode_badge()
+
     def _stop_system(self):
+        if hasattr(self, "session_recorder") and self.session_recorder.is_recording:
+            self.session_recorder.stop()
+            self._refresh_sim_scenarios()
+        if hasattr(self, "btn_record_session"):
+            self.btn_record_session.setText("⏺ Ghi phiên đo")
+            self.btn_record_session.setEnabled(False)
+            self.btn_record_session.setStyleSheet(
+                "QPushButton { background-color: #1E293B; color: #E2E8F0; border: 1px solid #475569; "
+                "border-radius: 5px; padding: 5px 10px; font-size: 11px; font-weight: 600; } "
+                "QPushButton:hover:enabled { background-color: #334155; } "
+                "QPushButton:disabled { color: #64748B; border-color: #334155; }"
+            )
         if hasattr(self, 'sim_player') and self.sim_player.isRunning():
             self.sim_player.stop()
         if hasattr(self, 'camera_worker') and self.camera_worker.isRunning():
@@ -462,11 +630,7 @@ class MonitoringMixin:
         if hasattr(self, 'incident_aggregator'):
             comp = self.incident_aggregator.finish_active_incident()
             if comp and hasattr(self, 'async_logger'):
-                d = comp.to_dict()
-                if hasattr(self, 'user_session') and self.user_session:
-                    d['user_id'] = self.user_session.get('id')
-                    d['username'] = self.user_session.get('username')
-                self.async_logger.queue_save_incident(d)
+                self._finalize_and_queue_incident(comp)
 
         if hasattr(self, 'sound_worker'):
             self.sound_worker.set_severity(AlertSeverity.SAFE)
@@ -555,6 +719,9 @@ class MonitoringMixin:
         )
 
     def _on_radar_targets_ready(self, targets):
+        self._last_radar_rx_t = time.monotonic()
+        if hasattr(self, "session_recorder") and self.session_recorder.is_recording:
+            self.session_recorder.write_radar_targets(targets)
         self.current_targets = targets
         self._evaluate_collision_risk()
 
@@ -787,14 +954,14 @@ class MonitoringMixin:
             QTimer.singleShot(1200, _restore_sound)
 
     def _toggle_danger_flash(self):
-        """Nhấp nháy viền cảnh báo quanh khung camera (Đỏ cho DANGER, Vàng cho WARN - Giai đoạn 8)"""
-        self.flash_state = not self.flash_state
+        """Viền cảnh báo dịu quanh khung camera khi có cảnh báo (không nhấp nháy lòe loẹt)"""
         if hasattr(self, "cam_group"):
-            color = getattr(self, "current_flash_color", "#E74C3C")
-            if self.flash_state:
-                self.cam_group.setStyleSheet(f"QGroupBox {{ border: 2px solid {color}; border-radius: 4px; margin-top: 6px; padding-top: 10px; }} QGroupBox::title {{ color: {color}; subcontrol-origin: margin; left: 8px; }}")
-            else:
-                self.cam_group.setStyleSheet(f"QGroupBox {{ border: 2px solid transparent; border-radius: 4px; margin-top: 6px; padding-top: 10px; }} QGroupBox::title {{ color: {color}; subcontrol-origin: margin; left: 8px; }}")
+            raw = getattr(self, "current_flash_color", "#E74C3C")
+            border_c = "#991B1B" if raw.upper() == "#E74C3C" else "#92400E"
+            self.cam_group.setStyleSheet(
+                f"QGroupBox {{ border: 1px solid {border_c}; border-radius: 4px; margin-top: 6px; padding-top: 10px; }} "
+                f"QGroupBox::title {{ color: {raw}; subcontrol-origin: margin; left: 8px; }}"
+            )
 
     def _reset_camera_border(self):
         if hasattr(self, "cam_group"):
@@ -868,26 +1035,63 @@ class MonitoringMixin:
             notes=inc_note
         )
 
-        # Chụp MỘT ảnh hiện trường khi sự cố lên mức ĐỎ lần đầu (bất đồng bộ qua hàng đợi nền)
-        if should_snapshot and self.current_frame is not None and primary_target is not None:
-            target_info = {
-                "distance_m": primary_target.distance_m,
-                "speed_kmh": primary_target.speed_kmh,
-                "closing_speed_mps": getattr(primary_target, "closing_speed_mps", 0.0),
-                "ttc_sec": primary_target.ttc_sec,
-            }
-            inc_id = getattr(self.incident_aggregator.current_incident, "id", int(time.time()))
-            img_path = self.async_logger.queue_snapshot_capture(self.current_frame, inc_id, target_info)
-            if self.incident_aggregator.current_incident:
-                self.incident_aggregator.current_incident.image_path = img_path
+        # Lưu lại khung hình & thông số tại thời điểm nguy hiểm nhất (cự ly gần nhất) trong sự cố
+        cur_inc = getattr(self.incident_aggregator, "current_incident", None)
+        if cur_inc is not None and self.current_frame is not None and primary_target is not None:
+            cur_dist = float(primary_target.distance_m)
+            if getattr(self, "_peak_inc_id", None) != cur_inc.id or cur_dist < getattr(self, "_peak_inc_dist", 999.0):
+                peak_time = time.strftime("%Y-%m-%d %H:%M:%S")
+                self._peak_inc_id = cur_inc.id
+                self._peak_inc_dist = cur_dist
+                self._peak_inc_time = peak_time
+                self._peak_inc_frame = self.current_frame.copy()
+                self._peak_inc_info = {
+                    "distance_m": cur_dist,
+                    "speed_kmh": float(primary_target.speed_kmh),
+                    "closing_speed_mps": float(getattr(primary_target, "closing_speed_mps", 0.0) or 0.0),
+                    "ttc_sec": primary_target.ttc_sec,
+                    "timestamp_str": peak_time,
+                }
 
-        # Đẩy sự cố đã kết thúc vào hàng đợi ghi CSDL (luồng nền, không chặn giao diện)
+        # Khi sự cố kết thúc: chụp 1 ảnh tại thời điểm cực trị và đồng bộ 100% số liệu giữa ảnh với bảng Nhật ký
         if completed_incident is not None:
-            d = completed_incident.to_dict()
-            if hasattr(self, 'user_session') and self.user_session:
-                d['user_id'] = self.user_session.get('id')
-                d['username'] = self.user_session.get('username')
-            self.async_logger.queue_save_incident(d)
+            self._finalize_and_queue_incident(completed_incident)
+
+    def _reset_peak_incident_snapshot(self):
+        self._peak_inc_id = None
+        self._peak_inc_dist = 999.0
+        self._peak_inc_time = None
+        self._peak_inc_frame = None
+        self._peak_inc_info = None
+
+    def _finalize_and_queue_incident(self, completed_incident):
+        """Đồng bộ ảnh hiện trường và bản ghi sự cố về cùng một thời điểm cực trị trước khi lưu."""
+        if (
+            getattr(self, "_peak_inc_id", None) == completed_incident.id
+            and getattr(self, "_peak_inc_frame", None) is not None
+            and getattr(self, "_peak_inc_info", None) is not None
+        ):
+            info = self._peak_inc_info
+            completed_incident.start_time = self._peak_inc_time or completed_incident.start_time
+            completed_incident.min_distance_m = float(info["distance_m"])
+            completed_incident.speed_kmh_raw = float(info["speed_kmh"])
+            completed_incident.max_speed_kmh = abs(float(info["speed_kmh"]))
+            completed_incident.closing_speed_mps = float(info["closing_speed_mps"])
+            completed_incident.min_ttc_sec = info["ttc_sec"]
+            if completed_incident.max_severity == AlertSeverity.DANGER:
+                img_path = self.async_logger.queue_snapshot_capture(
+                    self._peak_inc_frame,
+                    completed_incident.id,
+                    info,
+                )
+                completed_incident.image_path = img_path
+
+        self._reset_peak_incident_snapshot()
+        d = completed_incident.to_dict()
+        if hasattr(self, 'user_session') and self.user_session:
+            d['user_id'] = self.user_session.get('id')
+            d['username'] = self.user_session.get('username')
+        self.async_logger.queue_save_incident(d)
 
     def _propagate_detections_lk(self, prev_gray: np.ndarray, curr_gray: np.ndarray, detections: list, frame_shape) -> list:
         """Nội suy dịch chuyển hộp Bounding Box giữa các khung hình YOLO bằng Sparse Lucas-Kanade Optical Flow (~0.4ms)."""
@@ -964,6 +1168,15 @@ class MonitoringMixin:
 
     def _on_camera_frame_captured(self, frame):
         """Thu nhận khung hình từ CameraWorker / SimulationPlayer (30 FPS + Optical Flow giữa các nhịp YOLO)"""
+        if hasattr(self, "session_recorder") and self.session_recorder.is_recording:
+            self.session_recorder.write_frame(frame)
+        if (
+            getattr(self, "check_sim", None) is not None
+            and self.check_sim.isChecked()
+            and getattr(self, "check_sim_fog", None) is not None
+            and self.check_sim_fog.isChecked()
+        ):
+            frame = apply_fog_simulation(frame)
         self.current_frame = frame
         if hasattr(self, 'detector_worker') and self.detector_worker.isRunning():
             self.detector_worker.push_frame(frame)
@@ -1004,6 +1217,17 @@ class MonitoringMixin:
             self.last_fps_time = now
             self.fps_label.setText(f"FPS: {self.current_fps:.1f}")
 
+        # Đánh giá tầm nhìn Camera (~5 Hz) để kích hoạt dự phòng Radar khi sương mù/mờ/tối
+        mono_now = time.monotonic()
+        if mono_now - getattr(self, "_last_vis_check_t", 0.0) >= 0.20:
+            self._last_vis_check_t = mono_now
+            self._cam_vis_state = assess_camera_visibility(frame)
+        vis_state = self._cam_vis_state[0]
+        camera_degraded = vis_state in ("FOG_BLUR", "LOW_LIGHT")
+
+        last_rx = getattr(self, "_last_radar_rx_t", 0.0)
+        radar_dt = (mono_now - last_rx) if last_rx > 0.0 else 0.0
+
         radar_for_fusion = self.smoothed_targets if self.smoothed_targets else self.current_targets
         fused_objects = self.fusion_engine.fuse(
             radar_targets=radar_for_fusion,
@@ -1012,24 +1236,38 @@ class MonitoringMixin:
             warn_dist_m=self.warn_dist,
             warn_ttc_s=self.warn_ttc,
             danger_dist_m=self.danger_dist,
-            danger_ttc_s=self.danger_ttc
+            danger_ttc_s=self.danger_ttc,
+            radar_dt_sec=radar_dt,
+            now_ts=mono_now
         )
         self.current_fused_objects = fused_objects
 
-        obs_count = len([f for f in fused_objects if f.is_associated or f.radar_target is not None])
+        has_radar = bool(radar_for_fusion)
+        has_rcs_assist = any(getattr(f, "sensor_mode", "") == "RCS_ASSIST" for f in fused_objects)
+        self._refresh_fusion_mode_badge(
+            camera_degraded=camera_degraded,
+            has_radar=has_radar,
+            has_rcs_assist=has_rcs_assist,
+        )
+
+        obs_count = len([f for f in fused_objects if f.is_associated or f.radar_target is not None or getattr(f, "sensor_mode", "") == "RCS_ASSIST"])
         if hasattr(self, 'obstacle_count_label'):
             self.obstacle_count_label.setText(f"Đối tượng trong vùng quét: {obs_count}")
 
-        annotated = draw_fused_annotations(frame, fused_objects, selected_target_id=self.selected_target_id)
+        calib_on = bool(
+            self._is_admin_session()
+            and getattr(self, "check_calib_overlay", None)
+            and self.check_calib_overlay.isChecked()
+        )
+        annotated = draw_fused_annotations(
+            frame,
+            fused_objects,
+            selected_target_id=self.selected_target_id,
+            camera_degraded=camera_degraded,
+            calibration_overlay=calib_on
+        )
 
-        h, w, ch = annotated.shape
-        bytes_per_line = ch * w
-        rgb_frame = cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
-        qt_img = QImage(rgb_frame.data, w, h, bytes_per_line, QImage.Format.Format_RGB888).copy()
-        self.camera_view.setPixmap(QPixmap.fromImage(qt_img).scaled(
-            self.camera_view.width(), self.camera_view.height(),
-            Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-        ))
+        self._present_frame_to_view(annotated)
 
     def _on_detections_ready(self, detections, frame, latency_ms):
         """
@@ -1041,16 +1279,26 @@ class MonitoringMixin:
         if time.time() - self._last_frame_render_t >= 0.08:
             self._render_fused_frame(frame, detections)
 
+    def _present_frame_to_view(self, bgr_frame: np.ndarray) -> None:
+        """Resize nhanh bằng OpenCV INTER_LINEAR trước khi chuyển sang QPixmap (tránh nghẽn CPU GUI)."""
+        h, w = bgr_frame.shape[:2]
+        vw = max(1, self.camera_view.width())
+        vh = max(1, self.camera_view.height())
+        scale = min(vw / max(1, w), vh / max(1, h))
+        if 0.0 < scale < 0.98 or scale > 1.02:
+            nw = max(1, int(round(w * scale)))
+            nh = max(1, int(round(h * scale)))
+            disp = cv2.resize(bgr_frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
+        else:
+            disp = bgr_frame
+        dh, dw, ch = disp.shape
+        rgb_frame = cv2.cvtColor(disp, cv2.COLOR_BGR2RGB)
+        qt_img = QImage(rgb_frame.data, dw, dh, ch * dw, QImage.Format.Format_RGB888)
+        self.camera_view.setPixmap(QPixmap.fromImage(qt_img))
+
     def _display_raw_frame(self, frame):
         """Hiển thị khung hình thô khi detector đang tải hoặc tắt"""
-        h, w, ch = frame.shape
-        bytes_per_line = ch * w
-        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        qt_img = QImage(rgb_frame.data, w, h, bytes_per_line, QImage.Format.Format_RGB888).copy()
-        self.camera_view.setPixmap(QPixmap.fromImage(qt_img).scaled(
-            self.camera_view.width(), self.camera_view.height(),
-            Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-        ))
+        self._present_frame_to_view(frame)
 
     def _on_camera_view_clicked(self, pos):
         """Tìm mục tiêu tương ứng với vị trí nhấp chuột trên khung hình Camera"""
@@ -1094,7 +1342,25 @@ class MonitoringMixin:
 
     def _open_target_detail_popup(self, target, det_name="Chưa xác định"):
         """Mở cửa sổ nhỏ hiển thị thông số chi tiết của mục tiêu được nhấp (Giai đoạn 8)"""
-        dlg = TargetDetailDialog(target, det_name, self)
+        tid = getattr(target, 'target_id', getattr(target, 'id', 1))
+        ang_vel = self.fusion_engine.get_angular_velocity(tid) if hasattr(self, "fusion_engine") else 0.0
+        is_admin = self._is_admin_session()
+        assoc_mode = (
+            getattr(self.fusion_engine, "assoc_mode", "mahalanobis")
+            if (is_admin and hasattr(self, "fusion_engine"))
+            else None
+        )
+        assoc_conf = (
+            self.fusion_engine.get_target_assoc_confidence(tid)
+            if (is_admin and hasattr(self, "fusion_engine"))
+            else None
+        )
+        dlg = TargetDetailDialog(
+            target, det_name, self,
+            angular_vel_deg_s=ang_vel,
+            assoc_mode=assoc_mode,
+            assoc_conf=assoc_conf,
+        )
         dlg.exec()
 
     def _reset_selection_to_nearest(self):

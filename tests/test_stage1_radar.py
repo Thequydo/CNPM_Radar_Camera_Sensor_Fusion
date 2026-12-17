@@ -427,3 +427,45 @@ def test_tracker_rolling_regression_prevents_false_stationary_on_noisy_approach(
     assert len(closing_samples) >= 20
     # Tất cả các mẫu đã xác nhận khi xe tiến 1.1 m/s phải luôn > min_closing_speed (0.3 m/s)
     assert min(closing_samples[2:]) > 0.35
+
+
+def test_auto_background_learns_static_clutter_without_button(tmp_path):
+    """Kiểm tra BackgroundModel tự học điểm tĩnh đứng yên >= 8s mà vẫn giữ mục tiêu di chuyển"""
+    bg_path = str(tmp_path / "auto_bg.json")
+    bg = BackgroundModel(storage_path=bg_path)
+    pipe = RadarPipeline(background_model=bg)
+
+    # 85 khung (~8.5s): 1 vật tĩnh ở (1.0, 2.5) đứng yên và 1 người đang tiến lại gần
+    for i in range(85):
+        t_static = RadarTarget(1, 1.0, 2.5, speed_kmh=0.0, valid=True)
+        t_moving = RadarTarget(2, 0.0, 5.0 - i * 0.04, speed_kmh=-1.4, valid=True)
+        out = pipe.process_raw_targets([t_static, t_moving], timestamp=i * 0.1)
+
+    assert len(bg.points) == 1
+    assert math.isclose(bg.points[0][0], 1.0, abs_tol=0.05)
+    assert math.isclose(bg.points[0][1], 2.5, abs_tol=0.05)
+    # Sau khi tự học xong, vật tĩnh bị lọc khỏi đầu ra còn người di chuyển vẫn giữ nguyên
+    assert len(out) == 1
+    assert math.isclose(out[0].x_m, 0.0, abs_tol=0.1)
+
+
+def test_auto_background_expires_when_vehicle_moves(tmp_path):
+    """Khi xe bắt đầu di chuyển (vật tĩnh cũ biến mất > 4s hoặc có ego-motion), điểm nền tự học phải tự xóa."""
+    bg_path = str(tmp_path / "auto_bg_moving.json")
+    bg = BackgroundModel(storage_path=bg_path)
+    pipe = RadarPipeline(background_model=bg)
+
+    # Xe dừng đèn đỏ 8.5s -> tự học vật tĩnh phía trước (0.5, 3.0)
+    for i in range(85):
+        pipe.process_raw_targets([RadarTarget(1, 0.5, 3.0, speed_kmh=0.0, valid=True)], timestamp=i * 0.1)
+    assert len(bg.points) == 1
+
+    # Xe bắt đầu chạy đi (2 mục tiêu trôi tương đối >= 3.5 km/h) -> tự xóa ngay điểm nền cũ
+    pipe.process_raw_targets(
+        [
+            RadarTarget(1, -0.8, 3.5, speed_kmh=-8.0, valid=True),
+            RadarTarget(2, 0.9, 4.0, speed_kmh=-8.0, valid=True),
+        ],
+        timestamp=9.0,
+    )
+    assert len(bg.points) == 0

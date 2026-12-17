@@ -133,10 +133,10 @@ class RadarCanvas(QWidget):
         painter.drawPie(int(origin_x - r_danger_px), int(origin_y - r_danger_px), 
                         int(r_danger_px * 2), int(r_danger_px * 2), 30 * 16, 120 * 16)
 
-        # Chú giải vùng (Cảnh báo, Báo động) trực quan trên góc bản đồ
+        # Chú giải vùng (Báo động, Cảnh báo, An toàn) trực quan trên góc bản đồ
         painter.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
         painter.setBrush(QColor(0x16, 0x1A, 0x1F, 220))
-        painter.drawRoundedRect(12, 12, 160, 48, 4, 4)
+        painter.drawRoundedRect(12, 12, 165, 64, 4, 4)
 
         font_legend = QFont("Segoe UI", 8)
         painter.setFont(font_legend)
@@ -151,6 +151,12 @@ class RadarCanvas(QWidget):
         painter.drawEllipse(22, 38, 8, 8)
         painter.setPen(QColor(241, 245, 249))
         painter.drawText(36, 46, f"Cảnh báo (< {warn_d:.1f}m)")
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(46, 204, 113))
+        painter.drawEllipse(22, 54, 8, 8)
+        painter.setPen(QColor(241, 245, 249))
+        painter.drawText(36, 62, f"An toàn (≥ {warn_d:.1f}m)")
 
         # 4. Các cung tròn cự ly kỹ thuật (nét liền mảnh #2A313A)
         font_metrics = QFont("Segoe UI", 9)

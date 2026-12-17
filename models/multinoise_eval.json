@@ -1,0 +1,158 @@
+{
+  "overall": {
+    "mahalanobis": {
+      "n_frames": 1215,
+      "gt_pairs": 2166,
+      "tp": 2075,
+      "mismatch": 93,
+      "fn": 91,
+      "match_rate": 0.958,
+      "mismatch_rate": 0.0429,
+      "miss_rate": 0.042,
+      "ttc_mae_s": 1.5185,
+      "latency_ms": 0.0233
+    },
+    "ai_mlp": {
+      "n_frames": 1215,
+      "gt_pairs": 2166,
+      "tp": 2136,
+      "mismatch": 16,
+      "fn": 30,
+      "match_rate": 0.9861,
+      "mismatch_rate": 0.0074,
+      "miss_rate": 0.0139,
+      "ttc_mae_s": 1.5504,
+      "latency_ms": 0.0616
+    }
+  },
+  "noise_low": {
+    "mahalanobis": {
+      "n_frames": 405,
+      "gt_pairs": 803,
+      "tp": 796,
+      "mismatch": 7,
+      "fn": 7,
+      "match_rate": 0.9913,
+      "mismatch_rate": 0.0087,
+      "miss_rate": 0.0087,
+      "ttc_mae_s": 0.906,
+      "latency_ms": 0.0263
+    },
+    "ai_mlp": {
+      "n_frames": 405,
+      "gt_pairs": 803,
+      "tp": 802,
+      "mismatch": 0,
+      "fn": 1,
+      "match_rate": 0.9988,
+      "mismatch_rate": 0.0,
+      "miss_rate": 0.0012,
+      "ttc_mae_s": 0.9061,
+      "latency_ms": 0.0651
+    }
+  },
+  "noise_medium": {
+    "mahalanobis": {
+      "n_frames": 405,
+      "gt_pairs": 723,
+      "tp": 696,
+      "mismatch": 23,
+      "fn": 27,
+      "match_rate": 0.9627,
+      "mismatch_rate": 0.032,
+      "miss_rate": 0.0373,
+      "ttc_mae_s": 1.5514,
+      "latency_ms": 0.0253
+    },
+    "ai_mlp": {
+      "n_frames": 405,
+      "gt_pairs": 723,
+      "tp": 714,
+      "mismatch": 1,
+      "fn": 9,
+      "match_rate": 0.9876,
+      "mismatch_rate": 0.0014,
+      "miss_rate": 0.0124,
+      "ttc_mae_s": 1.543,
+      "latency_ms": 0.0569
+    }
+  },
+  "noise_high": {
+    "mahalanobis": {
+      "n_frames": 405,
+      "gt_pairs": 640,
+      "tp": 583,
+      "mismatch": 63,
+      "fn": 57,
+      "match_rate": 0.9109,
+      "mismatch_rate": 0.0975,
+      "miss_rate": 0.0891,
+      "ttc_mae_s": 2.4715,
+      "latency_ms": 0.021
+    },
+    "ai_mlp": {
+      "n_frames": 405,
+      "gt_pairs": 640,
+      "tp": 620,
+      "mismatch": 15,
+      "fn": 20,
+      "match_rate": 0.9688,
+      "mismatch_rate": 0.0236,
+      "miss_rate": 0.0312,
+      "ttc_mae_s": 2.5734,
+      "latency_ms": 0.0558
+    }
+  },
+  "crossing": {
+    "mahalanobis": {
+      "n_frames": 405,
+      "gt_pairs": 698,
+      "tp": 669,
+      "mismatch": 34,
+      "fn": 29,
+      "match_rate": 0.9585,
+      "mismatch_rate": 0.0484,
+      "miss_rate": 0.0415,
+      "ttc_mae_s": 2.2613,
+      "latency_ms": 0.0203
+    },
+    "ai_mlp": {
+      "n_frames": 405,
+      "gt_pairs": 698,
+      "tp": 695,
+      "mismatch": 1,
+      "fn": 3,
+      "match_rate": 0.9957,
+      "mismatch_rate": 0.0014,
+      "miss_rate": 0.0043,
+      "ttc_mae_s": 2.3078,
+      "latency_ms": 0.0559
+    }
+  },
+  "occlusion": {
+    "mahalanobis": {
+      "n_frames": 405,
+      "gt_pairs": 653,
+      "tp": 617,
+      "mismatch": 44,
+      "fn": 36,
+      "match_rate": 0.9449,
+      "mismatch_rate": 0.0666,
+      "miss_rate": 0.0551,
+      "ttc_mae_s": 1.6217,
+      "latency_ms": 0.0237
+    },
+    "ai_mlp": {
+      "n_frames": 405,
+      "gt_pairs": 653,
+      "tp": 649,
+      "mismatch": 3,
+      "fn": 4,
+      "match_rate": 0.9939,
+      "mismatch_rate": 0.0046,
+      "miss_rate": 0.0061,
+      "ttc_mae_s": 1.6998,
+      "latency_ms": 0.0582
+    }
+  }
+}

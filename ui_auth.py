@@ -217,13 +217,12 @@ class AuthPagesMixin:
         self.login_err.setWordWrap(True)
         self.login_err.setStyleSheet("""
             QLabel {
-                background-color: #3F1D1D;
-                border: 1px solid #EF4444;
-                color: #FCA5A5;
-                font-size: 11.5px;
-                font-weight: 600;
-                border-radius: 6px;
-                padding: 7px 10px;
+                background: transparent;
+                border: none;
+                color: #F87171;
+                font-size: 12px;
+                font-weight: 500;
+                padding: 2px 0;
             }
         """)
         self.login_err.hide()
@@ -405,13 +404,12 @@ class AuthPagesMixin:
         self.reg_err.setWordWrap(True)
         self.reg_err.setStyleSheet("""
             QLabel {
-                background-color: #3F1D1D;
-                border: 1px solid #EF4444;
-                color: #FCA5A5;
-                font-size: 11.5px;
-                font-weight: 600;
-                border-radius: 6px;
-                padding: 6px 10px;
+                background: transparent;
+                border: none;
+                color: #F87171;
+                font-size: 12px;
+                font-weight: 500;
+                padding: 2px 0;
                 margin-top: 4px;
             }
         """)
@@ -512,13 +510,12 @@ class AuthPagesMixin:
             self.reg_err.setText(text)
             self.reg_err.setStyleSheet("""
                 QLabel {
-                    background-color: #3F1D1D;
-                    border: 1px solid #EF4444;
-                    color: #FCA5A5;
-                    font-size: 11.5px;
-                    font-weight: 600;
-                    border-radius: 6px;
-                    padding: 6px 10px;
+                    background: transparent;
+                    border: none;
+                    color: #F87171;
+                    font-size: 12px;
+                    font-weight: 500;
+                    padding: 2px 0;
                     margin-top: 4px;
                 }
             """)
@@ -530,13 +527,12 @@ class AuthPagesMixin:
             self.login_err.setText(text)
             self.login_err.setStyleSheet("""
                 QLabel {
-                    background-color: #064E3B;
-                    border: 1px solid #10B981;
-                    color: #A7F3D0;
-                    font-size: 11.5px;
-                    font-weight: 600;
-                    border-radius: 6px;
-                    padding: 7px 10px;
+                    background: transparent;
+                    border: none;
+                    color: #34D399;
+                    font-size: 12px;
+                    font-weight: 500;
+                    padding: 2px 0;
                 }
             """)
             self.login_err.show()
@@ -632,13 +628,12 @@ class AuthPagesMixin:
         """Hiển thị hướng dẫn liên hệ quản trị viên khi quên mật khẩu"""
         self.login_err.setStyleSheet("""
             QLabel {
-                background-color: #1E293B;
-                border: 1px solid #38BDF8;
-                color: #38BDF8;
-                font-size: 11.5px;
-                font-weight: 600;
-                border-radius: 6px;
-                padding: 7px 10px;
+                background: transparent;
+                border: none;
+                color: #60A5FA;
+                font-size: 12px;
+                font-weight: 500;
+                padding: 2px 0;
             }
         """)
         self.login_err.setText("Vui lòng liên hệ Admin để được cấp lại mật khẩu !")
@@ -649,16 +644,15 @@ class AuthPagesMixin:
         username = self.login_user.text().strip()
         password = self.login_pwd.text().strip()
 
-        # Đặt lại phong cách lỗi màu đỏ nhẹ
+        # Đặt lại phong cách chữ đỏ đơn giản (không khung viền)
         self.login_err.setStyleSheet("""
             QLabel {
-                background-color: #3F1D1D;
-                border: 1px solid #EF4444;
-                color: #FCA5A5;
-                font-size: 11.5px;
-                font-weight: 600;
-                border-radius: 6px;
-                padding: 7px 10px;
+                background: transparent;
+                border: none;
+                color: #F87171;
+                font-size: 12px;
+                font-weight: 500;
+                padding: 2px 0;
             }
         """)
 
@@ -752,12 +746,30 @@ class AuthPagesMixin:
                 self.tab_settings_admin.hide()
 
         # Người vận hành chỉ thấy: Giám sát trực tiếp (Tab 0) và Nhật ký sự cố (Tab 1)
-        # Quản trị viên thấy thêm: Thiết bị (Tab 2), Chẩn đoán (Tab 3), Mô phỏng (Tab 4), Cấu hình (Tab 5)
+        # Quản trị viên thấy thêm: Thiết bị (Tab 2), Mô phỏng (Tab 3), Cấu hình (Tab 4)
         if hasattr(self, 'tabs'):
             for t_idx in range(2, self.tabs.count()):
                 self.tabs.setTabVisible(t_idx, is_admin)
             if not is_admin and self.tabs.currentIndex() >= 2:
                 self.tabs.setCurrentIndex(0)
+
+        # Các công cụ kỹ thuật trên tab Giám sát chỉ hiển thị cho Quản trị viên
+        if hasattr(self, 'admin_ctrl_container'):
+            self.admin_ctrl_container.setVisible(is_admin)
+        if hasattr(self, 'lbl_operator_hint'):
+            self.lbl_operator_hint.setVisible(not is_admin)
+        if hasattr(self, 'btn_record_session'):
+            self.btn_record_session.setVisible(is_admin)
+        if hasattr(self, 'check_calib_overlay'):
+            self.check_calib_overlay.setVisible(is_admin)
+            if not is_admin:
+                self.check_calib_overlay.setChecked(False)
+        if hasattr(self, 'check_ai_assoc'):
+            self.check_ai_assoc.setVisible(is_admin)
+        if hasattr(self, 'fusion_mode_badge'):
+            self.fusion_mode_badge.setVisible(is_admin)
+            if is_admin and hasattr(self, '_refresh_fusion_mode_badge'):
+                self._refresh_fusion_mode_badge()
 
         # Nạp dữ liệu sự cố
         self._refresh_incident_table()

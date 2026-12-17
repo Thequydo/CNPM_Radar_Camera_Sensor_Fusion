@@ -33,6 +33,7 @@ from camera_worker import CameraWorker, get_available_cameras
 from simulation_player import SimulationPlayer
 from detector_worker import DetectorWorker, Detection
 from fusion_engine import FusionEngine, FusedObject, draw_fused_annotations
+from ai_association_model import PairwiseAssociationMLP
 from radar_canvas import RadarCanvas
 from alert_engine import AlertStateMachine, AlertSeverity, IncidentAggregator
 from sound_worker import SoundWorker
@@ -70,7 +71,7 @@ class DashboardTabsMixin:
 
         title_label = QLabel("HỆ THỐNG GIÁM SÁT GIAO THÔNG AI")
         title_label.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        title_label.setStyleSheet("color: #38BDF8; letter-spacing: 0.5px;")
+        title_label.setStyleSheet("color: #E2E8F0; letter-spacing: 0.4px;")
         title_label.setToolTip("Hệ thống giám sát giao thông và cảnh báo va chạm thông minh (Radar 24GHz & Camera)")
 
         # Dải chip trạng thái kỹ thuật đồng nhất (chấm màu: xám = chờ/dừng, xanh = hoạt động, đỏ = lỗi)
@@ -96,7 +97,7 @@ class DashboardTabsMixin:
         self.btn_mute.setToolTip("Bật / tắt âm thanh cảnh báo")
         self.btn_mute.clicked.connect(self._toggle_sound_mute)
 
-        self.fps_label = QLabel("<font color='#38BDF8'>●</font> FPS: --")
+        self.fps_label = QLabel("<font color='#94A3B8'>●</font> FPS: --")
         self.fps_label.setStyleSheet(chip_style)
         self.fps_label.setToolTip("Tốc độ khung hình xử lý thời gian thực")
 
@@ -122,7 +123,7 @@ class DashboardTabsMixin:
             }
             QPushButton:hover {
                 background-color: #1E2329;
-                border-color: #38BDF8;
+                border-color: #475569;
             }
             QPushButton::menu-indicator { image: none; }
         """)
@@ -193,17 +194,16 @@ class DashboardTabsMixin:
         self._build_device_content(self.tab_device)
         self.tabs.addTab(self.tab_device, "Thiết bị")
 
-        # TAB 3: Chẩn đoán (Chỉ Quản trị viên)
+        # Khởi tạo ngầm các widget chẩn đoán để giữ tương thích thuộc tính nội bộ, không gắn lên thanh Tab
         self.tab_diagnostics = QWidget()
         self._build_diagnostics_content(self.tab_diagnostics)
-        self.tabs.addTab(self.tab_diagnostics, "Chẩn đoán")
 
-        # TAB 4: Mô phỏng (Chỉ Quản trị viên)
+        # TAB 3: Mô phỏng (Chỉ Quản trị viên)
         self.tab_simulation = QWidget()
         self._build_simulation_content(self.tab_simulation)
         self.tabs.addTab(self.tab_simulation, "Mô phỏng")
 
-        # TAB 5: Cấu hình an toàn (Chỉ Quản trị viên)
+        # TAB 4: Cấu hình an toàn (Chỉ Quản trị viên)
         self.tab_settings = QWidget()
         self._build_settings_content(self.tab_settings)
         self.tabs.addTab(self.tab_settings, "Cấu hình")
@@ -254,6 +254,14 @@ class DashboardTabsMixin:
         self.status_reason_label = QLabel("Hệ thống đang dừng - Nhấn 'Bắt đầu giám sát' để kích hoạt cảm biến")
         self.status_reason_label.setStyleSheet("color: #E2E8F0; font-size: 13px; font-weight: 500;")
         status_layout.addWidget(self.status_reason_label, stretch=1)
+
+        self.fusion_mode_badge = QLabel("Kết hợp: Radar + Camera")
+        self.fusion_mode_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.fusion_mode_badge.setStyleSheet(
+            "background-color: #0F2942; color: #7DD3FC; border: 1px solid #0284C7; "
+            "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
+        )
+        status_layout.addWidget(self.fusion_mode_badge)
         layout.addWidget(self.status_bar_frame)
 
         # 3. Dual view: Camera (Trái) & Bản đồ Radar (Phải)
@@ -289,13 +297,14 @@ class DashboardTabsMixin:
         bottom_panel = QHBoxLayout()
         bottom_panel.setSpacing(16)
 
-        # Panel 1: Điều khiển giám sát (Nút duy nhất Bắt đầu / Dừng)
+        # Panel 1: Điều khiển giám sát (Nút chính giãn đều + cụm kỹ thuật riêng cho Admin)
         ctrl_group = QGroupBox("Điều khiển giám sát")
         ctrl_group.setMinimumWidth(260)
         ctrl_layout = QVBoxLayout(ctrl_group)
-        ctrl_layout.setContentsMargins(14, 12, 14, 12)
-        ctrl_layout.setSpacing(8)
-        ctrl_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        ctrl_layout.setContentsMargins(18, 14, 18, 14)
+        ctrl_layout.setSpacing(10)
+
+        ctrl_layout.addStretch(1)
 
         self.lbl_system_status = QLabel("Trạng thái: <font color='#94A3B8'><b>Đã dừng</b></font>")
         self.lbl_system_status.setStyleSheet("font-size: 13px; font-weight: 600;")
@@ -303,7 +312,8 @@ class DashboardTabsMixin:
         ctrl_layout.addWidget(self.lbl_system_status)
 
         self.btn_monitor_toggle = QPushButton("Bắt đầu giám sát")
-        self.btn_monitor_toggle.setMinimumHeight(42)
+        self.btn_monitor_toggle.setMinimumHeight(46)
+        self.btn_monitor_toggle.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.btn_monitor_toggle.setStyleSheet("""
             QPushButton {
                 background-color: #10B981;
@@ -323,6 +333,51 @@ class DashboardTabsMixin:
         """)
         self.btn_monitor_toggle.clicked.connect(self._toggle_monitoring)
         ctrl_layout.addWidget(self.btn_monitor_toggle)
+
+        self.lbl_operator_hint = QLabel("Nhấn để kích hoạt Camera & Radar cảnh báo tự động")
+        self.lbl_operator_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_operator_hint.setWordWrap(True)
+        self.lbl_operator_hint.setStyleSheet("color: #64748B; font-size: 11px;")
+        ctrl_layout.addWidget(self.lbl_operator_hint)
+
+        self.admin_ctrl_container = QWidget()
+        admin_ctrl_layout = QVBoxLayout(self.admin_ctrl_container)
+        admin_ctrl_layout.setContentsMargins(0, 4, 0, 0)
+        admin_ctrl_layout.setSpacing(6)
+
+        rec_row = QHBoxLayout()
+        rec_row.setSpacing(8)
+        self.btn_record_session = QPushButton("⏺ Ghi phiên đo")
+        self.btn_record_session.setEnabled(False)
+        self.btn_record_session.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_record_session.setToolTip("Ghi đồng thời video Camera + dữ liệu Radar CSV thật để phát lại và lưu minh chứng")
+        self.btn_record_session.setStyleSheet(
+            "QPushButton { background-color: #1E293B; color: #E2E8F0; border: 1px solid #475569; "
+            "border-radius: 5px; padding: 5px 10px; font-size: 11px; font-weight: 600; } "
+            "QPushButton:hover:enabled { background-color: #334155; } "
+            "QPushButton:disabled { color: #64748B; border-color: #334155; }"
+        )
+        self.btn_record_session.clicked.connect(self._toggle_session_recording)
+        rec_row.addWidget(self.btn_record_session)
+
+        self.check_calib_overlay = QCheckBox("Lưới căn chỉnh Radar")
+        self.check_calib_overlay.setToolTip("Hiện trục 0° và vạch chiếu tọa độ Radar (px) lên ảnh Camera để căn chỉnh HFOV / Offset / Yaw")
+        self.check_calib_overlay.setStyleSheet("color: #94A3B8; font-size: 11px; font-weight: 600;")
+        rec_row.addWidget(self.check_calib_overlay)
+        admin_ctrl_layout.addLayout(rec_row)
+
+        self.check_ai_assoc = QCheckBox("Ghép cặp AI (MLP + Hungarian)")
+        self.check_ai_assoc.setChecked(str(config_manager.get("fusion_assoc_mode", "mahalanobis")).lower() == "ai_mlp")
+        self.check_ai_assoc.setToolTip(
+            "Bật: dùng mạng AI MLP 10→32→16→1 + Hungarian để chấm điểm ghép cặp Radar–Camera. "
+            "Tắt: dùng Mahalanobis + Hungarian cổ điển để đối chứng trực tiếp."
+        )
+        self.check_ai_assoc.setStyleSheet("color: #A5B4FC; font-size: 11px; font-weight: 700;")
+        self.check_ai_assoc.toggled.connect(self._toggle_ai_assoc_mode)
+        admin_ctrl_layout.addWidget(self.check_ai_assoc)
+        ctrl_layout.addWidget(self.admin_ctrl_container)
+
+        ctrl_layout.addStretch(1)
 
 
         # Nút ẩn duy trì tính tương thích ngược cho backend & test scripts
@@ -353,7 +408,7 @@ class DashboardTabsMixin:
         telemetry_layout.addWidget(self.lbl_telemetry)
 
         self.btn_detail = QPushButton("🔍 Xem chi tiết đối tượng")
-        self.btn_detail.setStyleSheet("background-color: #262C36; color: #38BDF8; border: 1px solid #38BDF8; border-radius: 4px; padding: 6px 12px; font-size: 11px; font-weight: 600;")
+        self.btn_detail.setStyleSheet("background-color: #262C36; color: #E2E8F0; border: 1px solid #334155; border-radius: 4px; padding: 6px 12px; font-size: 11px; font-weight: 600;")
         self.btn_detail.setToolTip("Xem cửa sổ thông số chi tiết của đối tượng")
         self.btn_detail.clicked.connect(self._open_selected_target_detail)
         telemetry_layout.addWidget(self.btn_detail)
@@ -401,7 +456,7 @@ class DashboardTabsMixin:
         hot_log_layout.addWidget(self.hot_log_table)
 
         self.btn_view_all = QPushButton("Xem tất cả sự cố ➔")
-        self.btn_view_all.setStyleSheet("padding: 5px 12px; font-size: 11px; background-color: #262C36; color: #38BDF8; border: 1px solid #38BDF8; border-radius: 4px;")
+        self.btn_view_all.setStyleSheet("padding: 5px 12px; font-size: 11px; background-color: #262C36; color: #E2E8F0; border: 1px solid #334155; border-radius: 4px;")
         self.btn_view_all.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
         hot_log_layout.addWidget(self.btn_view_all)
 
@@ -615,13 +670,27 @@ class DashboardTabsMixin:
         gl_cal.addWidget(self.slider_cfg_oy, 2, 1)
         gl_cal.addWidget(self.spin_cfg_oy, 2, 2)
 
+        curr_yaw = float(cfg.get("yaw_offset_deg", 0.0))
+        gl_cal.addWidget(QLabel("Bù lệch góc xoay Yaw (°):"), 3, 0)
+        self.spin_cfg_yaw = QDoubleSpinBox()
+        self.spin_cfg_yaw.setRange(-15.0, 15.0)
+        self.spin_cfg_yaw.setSingleStep(0.5)
+        self.spin_cfg_yaw.setValue(curr_yaw)
+        self.slider_cfg_yaw = QSlider(Qt.Orientation.Horizontal)
+        self.slider_cfg_yaw.setRange(-150, 150)
+        self.slider_cfg_yaw.setValue(int(round(curr_yaw * 10)))
+        self.slider_cfg_yaw.valueChanged.connect(lambda v: self.spin_cfg_yaw.setValue(v / 10.0))
+        self.spin_cfg_yaw.valueChanged.connect(lambda v: self.slider_cfg_yaw.setValue(int(round(v * 10))))
+        gl_cal.addWidget(self.slider_cfg_yaw, 3, 1)
+        gl_cal.addWidget(self.spin_cfg_yaw, 3, 2)
+
         self.check_cfg_invert_radar_x = QCheckBox("Lật ngang hình ảnh Radar (Invert Radar X)")
         self.check_cfg_invert_radar_x.setChecked(bool(cfg.get("invert_radar_x", True)))
-        gl_cal.addWidget(self.check_cfg_invert_radar_x, 3, 0, 1, 2)
+        gl_cal.addWidget(self.check_cfg_invert_radar_x, 4, 0, 1, 2)
 
         self.check_cfg_flip_cam = QCheckBox("Lật ngang hình ảnh Camera (Flip Camera Horizontal)")
         self.check_cfg_flip_cam.setChecked(bool(cfg.get("flip_camera_horizontal", False)))
-        gl_cal.addWidget(self.check_cfg_flip_cam, 3, 2)
+        gl_cal.addWidget(self.check_cfg_flip_cam, 4, 2)
         layout.addWidget(grp_calib)
 
         # Hàng nút lưu cấu hình
@@ -726,15 +795,28 @@ class DashboardTabsMixin:
         gl_bg.addWidget(self.lbl_calib_info)
         layout.addWidget(grp_bg)
 
-        # 3. Thông số suy luận & chẩn đoán hiệu năng
-        grp_perf = QGroupBox("Thời gian suy luận & Hiệu năng xử lý AI")
+        # 3. Thông số xử lý & chẩn đoán hiệu năng AI
+        grp_perf = QGroupBox("Thời gian xử lý & Hiệu năng nhận diện AI")
         perf_layout = QVBoxLayout(grp_perf)
         perf_layout.setContentsMargins(12, 16, 12, 12)
+        assoc_sum = PairwiseAssociationMLP.load_default().summary_dict()
+        f1_val = assoc_sum.get("f1")
+        maha_f1 = assoc_sum.get("maha_f1")
+        lat_val = assoc_sum.get("latency_ms")
+        src_val = assoc_sum.get("data_source", "bootstrap")
+        if f1_val is not None and maha_f1 is not None:
+            assoc_detail = (
+                f"{assoc_sum['architecture']} | F1: {f1_val:.3f} (so với Mahalanobis: {maha_f1:.3f})"
+                + (f" | {lat_val:.3f} ms/khung" if lat_val is not None else "")
+                + f" [{src_val}]"
+            )
+        else:
+            assoc_detail = f"{assoc_sum['architecture']} [{src_val}]"
         self.lbl_perf_diag = QLabel(
-            "• Mô hình nhận diện: YOLOv8n (ONNX Runtime)<br>"
-            "• Thời gian suy luận YOLO trung bình: ~15 - 28 ms/khung hình<br>"
+            "• Mô hình nhận diện hình ảnh: YOLOv8n (ONNX / OpenCV DNN)<br>"
+            "• Thời gian xử lý YOLOv8n trung bình: ~15 - 28 ms/khung hình<br>"
             "• Thuật toán theo vết: DetectionTracker (Kalman Filter + Hungarian Algorithm)<br>"
-            "• Thuật toán kết hợp cảm biến: Sensor Fusion (Chiếu không gian 3D sang 2D)"
+            f"• Ghép cặp Radar–Camera (AI Fusion): {assoc_detail}"
         )
         self.lbl_perf_diag.setStyleSheet("color: #CBD5E1; font-size: 12px; line-height: 1.6;")
         perf_layout.addWidget(self.lbl_perf_diag)
@@ -790,6 +872,11 @@ class DashboardTabsMixin:
         self.check_sim_jump.setChecked(True)
         self.check_sim_jump.setToolTip("Tự động tua đến trước mốc cảnh báo 5 giây đối với video có sự cố")
         sim_box_layout.addWidget(self.check_sim_jump, 1, 0, 1, 3)
+
+        self.check_sim_fog = QCheckBox("Giả lập sương mù / mờ ống kính (Kiểm thử dự phòng Radar khi Camera suy giảm)")
+        self.check_sim_fog.setChecked(False)
+        self.check_sim_fog.setToolTip("Làm mờ và phủ sương khung hình camera để kiểm chứng chế độ ưu tiên Radar dự phòng")
+        sim_box_layout.addWidget(self.check_sim_fog, 2, 0, 1, 3)
 
         self._refresh_sim_scenarios()
         self.sim_controls_box.setEnabled(False)

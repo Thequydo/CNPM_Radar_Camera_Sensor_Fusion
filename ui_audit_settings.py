@@ -61,6 +61,7 @@ class AuditSettingsMixin:
         self.danger_ttc = float(cfg.get("danger_ttc_sec", DANGER_TTC_SEC))
         self.offset_x = float(cfg.get("offset_x_m", DEFAULT_OFFSET_X))
         self.offset_y = float(cfg.get("offset_y_m", DEFAULT_OFFSET_Y))
+        self.yaw_offset_deg = float(cfg.get("yaw_offset_deg", 0.0))
 
     # ================= 1. TRANG ĐĂNG NHẬP (LOGIN PAGE) =================
     def _create_severity_badge_widget(self, severity_str: str) -> QWidget:
@@ -407,6 +408,8 @@ class AuditSettingsMixin:
             self.spin_cfg_hfov.setValue(float(cfg.get("camera_hfov_deg", 65.0)))
             self.spin_cfg_ox.setValue(float(cfg.get("offset_x_m", 0.0)))
             self.spin_cfg_oy.setValue(float(cfg.get("offset_y_m", 0.0)))
+            if hasattr(self, "spin_cfg_yaw"):
+                self.spin_cfg_yaw.setValue(float(cfg.get("yaw_offset_deg", 0.0)))
             self.check_cfg_invert_radar_x.setChecked(bool(cfg.get("invert_radar_x", True)))
             self.check_cfg_flip_cam.setChecked(bool(cfg.get("flip_camera_horizontal", False)))
             is_dbg = bool(cfg.get("debug_radar_mode", False))
@@ -426,6 +429,7 @@ class AuditSettingsMixin:
             "camera_hfov_deg": self.spin_cfg_hfov.value(),
             "offset_x_m": self.spin_cfg_ox.value(),
             "offset_y_m": self.spin_cfg_oy.value(),
+            "yaw_offset_deg": self.spin_cfg_yaw.value() if hasattr(self, "spin_cfg_yaw") else 0.0,
             "invert_radar_x": self.check_cfg_invert_radar_x.isChecked(),
             "flip_camera_horizontal": self.check_cfg_flip_cam.isChecked(),
             "debug_radar_mode": is_dbg
@@ -439,7 +443,8 @@ class AuditSettingsMixin:
                 self.spin_cfg_hfov.value(),
                 self.spin_cfg_ox.value(),
                 self.spin_cfg_oy.value(),
-                self.check_cfg_invert_radar_x.isChecked()
+                self.check_cfg_invert_radar_x.isChecked(),
+                yaw_offset_deg=self.spin_cfg_yaw.value() if hasattr(self, "spin_cfg_yaw") else 0.0
             )
         if hasattr(self, "camera_worker"):
             self.camera_worker.set_flip(self.check_cfg_flip_cam.isChecked())

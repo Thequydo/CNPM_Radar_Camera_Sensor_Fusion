@@ -235,10 +235,18 @@ class YOLOv8Detector:
 
         if ort is not None:
             try:
+                avail = set(ort.get_available_providers())
+                preferred = [p for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider") if p in avail]
+                if not preferred:
+                    preferred = ["CPUExecutionProvider"]
                 opts = ort.SessionOptions()
                 opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-                opts.intra_op_num_threads = 4
-                self.session = ort.InferenceSession(self.model_path, sess_options=opts, providers=['CPUExecutionProvider'])
+                if "DmlExecutionProvider" in preferred:
+                    opts.enable_mem_pattern = False
+                    opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+                else:
+                    opts.intra_op_num_threads = 4
+                self.session = ort.InferenceSession(self.model_path, sess_options=opts, providers=preferred)
                 self.input_name = self.session.get_inputs()[0].name
                 self.output_name = self.session.get_outputs()[0].name
                 self.is_ready = True

@@ -8,6 +8,7 @@ import os
 import sys
 import ctypes
 from ctypes import byref, c_int, sizeof
+from typing import Optional
 
 from PyQt6.QtWidgets import (
     QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -285,11 +286,19 @@ class LoginBackgroundWidget(QWidget):
 
 class TargetDetailDialog(QDialog):
     """Cửa sổ thông tin chi tiết mục tiêu khi người dùng nhấp chọn (Giai đoạn 8)"""
-    def __init__(self, target, det_name="Chưa xác định", parent=None):
+    def __init__(
+        self,
+        target,
+        det_name="Chưa xác định",
+        parent=None,
+        angular_vel_deg_s: float = 0.0,
+        assoc_mode: Optional[str] = "mahalanobis",
+        assoc_conf: Optional[float] = None,
+    ):
         super().__init__(parent)
         tid = getattr(target, 'target_id', getattr(target, 'id', 1))
         self.setWindowTitle(f"Chi tiết đối tượng #{tid}")
-        self.setFixedSize(380, 310)
+        self.setFixedSize(380, 370 if assoc_mode is not None else 340)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
         apply_dark_titlebar(self)
@@ -351,15 +360,29 @@ class TargetDetailDialog(QDialog):
         ang_val = getattr(target, 'angle_deg', 0.0)
         grid.addWidget(QLabel(f"<b>{ang_val:+.1f}°</b>"), 4, 1)
 
-        grid.addWidget(QLabel("Thời gian va chạm (TTC):"), 5, 0)
+        grid.addWidget(QLabel("Tốc độ góc phương vị:"), 5, 0)
+        grid.addWidget(QLabel(f"<b>{float(angular_vel_deg_s):+.1f} °/s</b>"), 5, 1)
+
+        grid.addWidget(QLabel("Thời gian va chạm (TTC):"), 6, 0)
         ttc = getattr(target, 'ttc_sec', getattr(target, 'ttc_s', None))
         ttc_str = f"<b style='color:#E74C3C;'>{ttc:.1f} s</b>" if (ttc is not None and ttc > 0.0) else "<i>Không lại gần</i>"
-        grid.addWidget(QLabel(ttc_str), 5, 1)
+        grid.addWidget(QLabel(ttc_str), 6, 1)
 
         x_val = getattr(target, 'x_m', getattr(target, 'x', 0.0))
         y_val = getattr(target, 'y_m', getattr(target, 'y', 0.0))
-        grid.addWidget(QLabel("Tọa độ không gian:"), 6, 0)
-        grid.addWidget(QLabel(f"<b>X = {x_val:+.2f} m &nbsp;|&nbsp; Y = {y_val:.2f} m</b>"), 6, 1)
+        grid.addWidget(QLabel("Tọa độ không gian:"), 7, 0)
+        grid.addWidget(QLabel(f"<b>X = {x_val:+.2f} m &nbsp;|&nbsp; Y = {y_val:.2f} m</b>"), 7, 1)
+
+        if assoc_mode is not None:
+            grid.addWidget(QLabel("Ghép cặp Fusion:"), 8, 0)
+            if str(assoc_mode).lower() == "ai_mlp":
+                if assoc_conf is not None:
+                    assoc_html = f"<b style='color:#A5B4FC;'>AI MLP (p={float(assoc_conf):.2f})</b>"
+                else:
+                    assoc_html = "<i style='color:#94A3B8;'>AI MLP (chưa ghép)</i>"
+            else:
+                assoc_html = "<b>Mahalanobis + Hungarian</b>"
+            grid.addWidget(QLabel(assoc_html), 8, 1)
 
         layout.addLayout(grid)
         layout.addSpacing(6)

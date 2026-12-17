@@ -26,6 +26,7 @@ a = Analysis(
         'PyQt6.QtCore',
         'PyQt6.QtGui',
         'PyQt6.QtWidgets',
+        'ai_association_model',
         'alert_engine',
         'async_logger',
         'camera_worker',

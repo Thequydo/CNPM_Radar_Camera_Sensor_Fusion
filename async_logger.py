@@ -100,7 +100,7 @@ class AsyncLogWorker(QObject):
         ttc = info.get("ttc_sec", None)
         # Point 3: Không bao giờ in TTC: 0.0s khi ttc_sec là None hoặc <= 0
         ttc_txt = f"{ttc:.1f}s" if (ttc is not None and ttc > 0.0) else "--"
-        now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+        now_str = str(info.get("timestamp_str") or time.strftime("%Y-%m-%d %H:%M:%S"))
 
         # Point 4: Hiển thị "Tien lai gan X km/h" / "Ra xa X km/h" / "Dung yen"
         from config import format_speed_status

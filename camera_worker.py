@@ -91,6 +91,10 @@ class CameraWorker(QThread):
             if not cap.isOpened():
                 cap = cv2.VideoCapture(cam_idx)
             if cap.isOpened():
+                try:
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*'MJPG'))
+                except Exception:
+                    pass
                 cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.target_width)
                 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.target_height)
                 cap.set(cv2.CAP_PROP_FPS, self.target_fps)
@@ -187,10 +191,12 @@ class CameraWorker(QThread):
                 self.frame_ready.emit(frame)
                 frame_count += 1
 
-            elapsed = time.time() - t0
-            sleep_time = interval - elapsed
-            if sleep_time > 0:
-                time.sleep(sleep_time)
+            # Chỉ sleep giữ nhịp khi chạy chế độ mô phỏng hoặc đọc file video; camera thật tự đồng bộ theo phần cứng
+            if self.is_simulation or (isinstance(self.source, str) and os.path.exists(self.source)):
+                elapsed = time.time() - t0
+                sleep_time = interval - elapsed
+                if sleep_time > 0:
+                    time.sleep(sleep_time)
 
         if self.cap and self.cap.isOpened():
             try:

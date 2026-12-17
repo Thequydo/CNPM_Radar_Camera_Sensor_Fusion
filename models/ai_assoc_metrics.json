@@ -1,0 +1,33 @@
+{
+  "is_trained": true,
+  "data_source": "synthetic_bootstrap_crossing",
+  "architecture": "10-32-16-1 (LeakyReLU + Sigmoid, pure NumPy)",
+  "features": [
+    "norm_dx",
+    "signed_dx_norm",
+    "inside_box",
+    "dist_m",
+    "speed_mps",
+    "box_w_norm",
+    "box_h_norm",
+    "box_y2_norm",
+    "depth_height_product",
+    "det_conf"
+  ],
+  "n_train_pairs": 37730,
+  "n_test_frames": 3599,
+  "maha_tp": 6317,
+  "maha_mismatch": 738,
+  "maha_fn": 290,
+  "maha_precision": 0.8954,
+  "maha_recall": 0.86,
+  "maha_f1": 0.8774,
+  "maha_latency_ms": 0.0153,
+  "mlp_tp": 7108,
+  "mlp_mismatch": 99,
+  "mlp_fn": 138,
+  "mlp_precision": 0.9863,
+  "mlp_recall": 0.9677,
+  "mlp_f1": 0.9769,
+  "mlp_latency_ms": 0.0495
+}

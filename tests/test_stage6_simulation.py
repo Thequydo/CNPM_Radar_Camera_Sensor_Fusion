@@ -10,7 +10,8 @@ import os
 import pytest
 import numpy as np
 
-from simulation_player import SimulationPlayer
+from simulation_player import SimulationPlayer, SessionRecorder
+from radar_parser import RadarTarget
 from radar_parser import RadarTarget
 
 
@@ -52,3 +53,28 @@ def test_simulation_player_synthesizes_frame():
     frame = player._synthesize_simulation_frame(45)
     assert isinstance(frame, np.ndarray)
     assert frame.shape == (720, 1280, 3)
+
+
+def test_session_recorder_roundtrip_with_simulation_player(tmp_path):
+    """Kiểm tra SessionRecorder ghi MP4 + CSV đa mục tiêu và SimulationPlayer nạp lại nguyên vẹn."""
+    rec = SessionRecorder()
+    mp4_path, csv_path = rec.start(str(tmp_path), frame_shape=(360, 640), fps=30.0)
+    frame = np.zeros((360, 640, 3), dtype=np.uint8)
+    rec.write_frame(frame)
+    rec.write_frame(frame)
+
+    t1 = RadarTarget(target_id=1, x_m=-0.4, y_m=2.2, speed_kmh=-3.6, valid=True, age_frames=5)
+    t2 = RadarTarget(target_id=2, x_m=0.9, y_m=4.1, speed_kmh=0.0, valid=True, age_frames=5)
+    rec.write_radar_targets([t1, t2])
+    summary = rec.stop()
+
+    assert summary["frames"] == 2
+    assert summary["radar_rows"] == 2
+    assert os.path.exists(mp4_path) and os.path.getsize(mp4_path) > 0
+    assert os.path.exists(csv_path)
+
+    sim = SimulationPlayer()
+    sim.load_radar_csv(csv_path, fps_override=30.0)
+    all_targets = [t for lst in sim.radar_timeline.values() for t in lst]
+    assert len(all_targets) == 2
+    assert {t.target_id for t in all_targets} == {1, 2}

@@ -1,0 +1,1227 @@
+% !TeX TS-program = xelatex
+% !TeX encoding = UTF-8
+%!TEX program = xelatex
+\documentclass[aspectratio=169, 10pt]{beamer}
+
+% ==============================================================================
+% 1. CẤU HÌNH GÓI VÀ GIAO DIỆN HỌC THUẬT CHUẨN
+% ==============================================================================
+\usepackage[no-math]{fontspec}
+\setmainfont{Arial}
+\setsansfont{Arial}
+\setmonofont{Consolas}
+
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, backgrounds, fit}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage[most]{tcolorbox}
+\usepackage{graphicx}
+\usepackage{xcolor}
+
+% Tắt thanh điều hướng Beamer và chuẩn hóa lề cân đối toàn bộ slide
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=0.8cm, text margin right=0.8cm}
+
+% Định dạng màu sắc chuẩn: Khung trắng viền đen, nhấn Navy học thuật
+\definecolor{FacultyNavy}{RGB}{10, 25, 80}
+\definecolor{FacultyYellow}{RGB}{240, 180, 0}
+\definecolor{DarkMain}{RGB}{25, 25, 30}
+\definecolor{TextDark}{RGB}{35, 35, 40}
+\definecolor{TextMuted}{RGB}{95, 100, 110}
+
+\setbeamercolor{background canvas}{bg=white}
+\setbeamercolor{normal text}{fg=TextDark}
+\setbeamercolor{frametitle}{fg=white}
+
+% Cấu hình khối TikZ chuẩn: Khung trắng viền đen
+\tikzset{
+  diagbox/.style={
+    rectangle, rounded corners=3pt,
+    draw=DarkMain, line width=0.85pt,
+    fill=white, text=TextDark,
+    align=center, inner sep=3.5pt
+  },
+  subbox/.style={
+    rectangle, rounded corners=2.5pt,
+    draw=DarkMain, line width=0.75pt,
+    fill=white, text=TextDark,
+    align=center, inner sep=3.0pt
+  },
+  flowarrow/.style={
+    -{Stealth[length=5pt, width=3.5pt]},
+    line width=0.85pt, draw=DarkMain
+  },
+  dasharrow/.style={
+    -{Stealth[length=5pt, width=3.5pt]},
+    line width=0.85pt, dashed, draw=DarkMain
+  }
+}
+
+% Định dạng code inline
+\newcommand{\code}[1]{{\fontsize{7.5pt}{9pt}\selectfont\texttt{\textbf{#1}}}}
+
+% ==============================================================================
+% 2. HEADER TỰ ĐỘNG CHUẨN CHO TẤT CẢ CÁC SLIDE NỘI DUNG
+% ==============================================================================
+\setbeamertemplate{frametitle}{%
+  \begin{tikzpicture}[remember picture, overlay]
+    % 1. Logo Khoa & Tên Khoa (Sát lề trái 0.30cm, dòng chữ liền khối không cách khoảng)
+    \node[anchor=west, inner sep=0pt] at ([shift={(0.30cm, -0.53cm)}]current page.north west) {
+      \includegraphics[height=0.68cm, keepaspectratio]{figures/logo_khoa.jpg}
+    };
+    \node[anchor=west, inner sep=0pt] at ([shift={(1.08cm, -0.53cm)}]current page.north west) {
+      \begin{minipage}{2.35cm}
+        \fontsize{5.2pt}{6.2pt}\selectfont\bfseries\color{FacultyNavy}
+        KHOA ĐIỆN TỬ VÀ\\[1.0pt]
+        TRÍ TUỆ NHÂN TẠO
+      \end{minipage}
+    };
+
+    % 2. Dải xiên màu vàng (góc nghiêng tiến về trước chuẩn slide Khoa)
+    \fill[FacultyYellow] 
+      ([shift={(3.75cm, 0)}]current page.north west) -- 
+      ([shift={(4.35cm, 0)}]current page.north west) -- 
+      ([shift={(3.90cm, -1.06cm)}]current page.north west) -- 
+      ([shift={(3.30cm, -1.06cm)}]current page.north west) -- cycle;
+      
+    % 3. Khối chữ nhật vát xanh Navy
+    \fill[FacultyNavy] 
+      ([shift={(4.35cm, 0)}]current page.north west) -- 
+      (current page.north east) -- 
+      ([shift={(0, -1.06cm)}]current page.north east) -- 
+      ([shift={(3.90cm, -1.06cm)}]current page.north west) -- cycle;
+      
+    % 4. Tiêu đề slide (Sentence case, vừa vặn không chạm số trang)
+    \node[anchor=west, text=white, font=\fontsize{10.5pt}{12.5pt}\selectfont\bfseries, text width=10.2cm, align=left] 
+      at ([shift={(4.60cm, -0.53cm)}]current page.north west) {
+      \insertframetitle
+    };
+    
+    % 5. Số trang màu vàng 2 chữ số nổi bật
+    \node[anchor=east, text=FacultyYellow, font=\fontsize{14pt}{16pt}\selectfont\bfseries] 
+      at ([shift={(-0.45cm, -0.53cm)}]current page.north east) {
+      \ifnum\insertframenumber<10 0\fi\insertframenumber
+    };
+  \end{tikzpicture}%
+  \vspace{0.40cm}%
+}
+
+\begin{document}
+
+% ------------------------------------------------------------------------------
+% SLIDE 1: TRANG TIÊU ĐỀ CHÍNH
+% ------------------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture, overlay]
+    % 1. Nền trắng toàn trang
+    \fill[white] (current page.south west) rectangle (current page.north east);
+
+    % 2. Khối Dark Navy chính
+    \fill[FacultyNavy] 
+      (current page.north west) --
+      ([shift={(10.4cm, 0)}]current page.north west) --
+      ([shift={(0, -5.6cm)}]current page.north east) --
+      (current page.south east) --
+      ([shift={(2.1cm, 0)}]current page.south west) --
+      ([shift={(0, 2.1cm)}]current page.south west) --
+      cycle;
+
+    % 3. Dải vàng góc trên-phải
+    \fill[FacultyYellow]
+      ([shift={(10.5cm, 0)}]current page.north west) --
+      ([shift={(11.0cm, 0)}]current page.north west) --
+      ([shift={(0, -5.0cm)}]current page.north east) --
+      ([shift={(0, -5.5cm)}]current page.north east) --
+      cycle;
+
+    % 4. Dải vàng góc dưới-trái
+    \fill[FacultyYellow]
+      ([shift={(0, 1.5cm)}]current page.south west) --
+      ([shift={(0, 2.0cm)}]current page.south west) --
+      ([shift={(2.0cm, 0)}]current page.south west) --
+      ([shift={(1.5cm, 0)}]current page.south west) --
+      cycle;
+
+    % 5. Circular badge ở góc trên phải
+    \node[anchor=center] at ([shift={(13.25cm, -2.50cm)}]current page.north west) {
+      \includegraphics[width=2.50cm, height=2.50cm, keepaspectratio]{figures/badge_circle_alpha.png}
+    };
+
+    % 6. Tên Khoa ở góc trên trái
+    \node[anchor=north west, text=white, font=\fontsize{11.5pt}{15pt}\selectfont\bfseries] 
+      at ([shift={(1.0cm, -0.95cm)}]current page.north west) {
+      KHOA ĐIỆN TỬ VÀ TRÍ TUỆ NHÂN TẠO
+    };
+
+    % 7. Dòng phụ: Đặt riêng, cỡ nhỏ, text width gọn gàng tránh đè logo
+    \node[anchor=north west, text=white!95, font=\fontsize{9.5pt}{12.5pt}\selectfont\bfseries, text width=9.2cm] 
+      at ([shift={(1.0cm, -2.05cm)}]current page.north west) {
+      Báo cáo tiến độ lần 3 · Công nghệ Phần mềm
+    };
+
+    % 8. Đường phân cách mỏng màu vàng
+    \draw[FacultyYellow!60, line width=1.0pt] 
+      ([shift={(1.0cm, -2.55cm)}]current page.north west) -- ([shift={(10.5cm, -2.55cm)}]current page.north west);
+
+    % 9. Tên đề tài chính (chữ vàng nổi bật, căn lề gọn gàng)
+    \node[anchor=north west, text=FacultyYellow, font=\fontsize{14.0pt}{19.0pt}\selectfont\bfseries, text width=10.2cm] 
+      at ([shift={(1.0cm, -2.95cm)}]current page.north west) {
+      PHẦN MỀM CẢNH BÁO VA CHẠM TÍCH HỢP RADAR VÀ CAMERA
+    };
+
+    % 10. Thông tin Giảng viên & Sinh viên
+    \node[anchor=north west, text=white, font=\fontsize{8.2pt}{11.8pt}\selectfont] 
+      at ([shift={(3.4cm, -5.35cm)}]current page.north west) {
+      \renewcommand{\arraystretch}{1.15}
+      \begin{tabular}{@{}ll@{}}
+        \textbf{Giảng viên hướng dẫn:} & TS. Đào Duy Tuấn \\[2.0pt]
+        \textbf{Sinh viên thực hiện:}   & Ngô Quang Thế \\[1.5pt]
+                                        & Lê Anh Khoa \\[1.5pt]
+                                        & Huỳnh Ngọc Tịnh Phong \\[2.0pt]
+        \textbf{Lớp sinh hoạt:}        & 23KTMT1 \quad\textbar\quad Nhóm 5
+      \end{tabular}
+    };
+
+    % 11. Địa điểm & Năm (căn giữa tuyệt đối theo trang bìa)
+    \node[anchor=south, text=white!75, font=\fontsize{8.0pt}{10.0pt}\selectfont\bfseries] 
+      at ([shift={(0cm, 0.30cm)}]current page.south) {
+      ĐÀ NẴNG, THÁNG 12/2026
+    };
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 2: CÁC CẢI TIẾN HỆ THỐNG Ở BÁO CÁO LẦN 3
+% ------------------------------------------------------------------------------
+\begin{frame}{Các cải tiến và hoàn thiện hệ thống ở Báo cáo lần 3}
+  \vspace{-0.25cm}
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=6pt, bottom=6pt, left=8pt, right=8pt
+  ]
+    {\fontsize{7.5pt}{10.8pt}\selectfont
+    \setlength{\tabcolsep}{5pt}
+    \renewcommand{\arraystretch}{1.24}
+    \begin{tabularx}{\textwidth}{@{} >{\bfseries\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\centering\arraybackslash\bfseries}p{2.9cm} @{}}
+      \toprule[1.0pt]
+      \textbf{Phân hệ kỹ thuật} & \textbf{Báo cáo Lần 1--2 (Tiến độ $\approx 70\%$)} & \textbf{Hoàn thiện ở Lần 3 (Tiến độ $\approx 100\%$)} & \textbf{Hiệu quả kỹ thuật} \\
+      \midrule[0.5pt]
+      Lọc nhiễu \& Báo giả & Radar dội tín hiệu, báo giả liên tục do tường, bàn ghế & Học nền tĩnh 5 s + Lọc Kalman 2D (RadarTracker) & Giảm báo giả vật tĩnh (5/5 ca thử) \\
+      \addlinespace[4pt]
+      Đánh giá va chạm & Cảnh báo thụ động theo cự ly cố định $d$ & Tích hợp $TTC = \frac{d}{-v_r}$ + FSM 3 mức + Hysteresis $\ge 1{,}0\text{ s}$ & Cảnh báo sớm, chống rung giật trạng thái \\
+      \addlinespace[4pt]
+      Cơ sở dữ liệu (DBProxy) & Chỉ dùng SQLite cục bộ; dễ khoá tệp khi tải cao & Kiến trúc kép (MySQL chính + SQLite phụ); kiểm tra mỗi 3 s & Tự chuyển SQLite (0,6 s), hạn chế gián đoạn \\
+      \addlinespace[4pt]
+      Xử lý đa luồng & Đọc cảm biến làm nghẽn UI, gián đoạn khung hình & Tách QThread (\code{CameraWorker}, \code{DetectorWorker}, \code{RadarWorker}, \code{AsyncLogWorker}) & Độ trễ $47{,}8\text{ ms}$ ($< 100\text{ ms}$), TB $31{,}4\text{ FPS}$ \\
+      \bottomrule[1.0pt]
+    \end{tabularx}}
+  \end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 3: PHÂN CÔNG NHIỆM VỤ
+% ------------------------------------------------------------------------------
+\begin{frame}{Phân công nhiệm vụ và đóng góp kỹ thuật}
+  \vspace{-0.15cm}
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=8pt, bottom=8pt, left=10pt, right=10pt
+  ]
+    {\fontsize{8.5pt}{12.5pt}\selectfont
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.35}
+    \begin{tabularx}{\textwidth}{@{} >{\bfseries\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}X >{\centering\arraybackslash\bfseries}p{1.2cm} @{}}
+      \toprule[1.0pt]
+      \textbf{Thành viên} & \textbf{Phụ trách} & \textbf{Sản phẩm chính} & \textbf{Tỷ lệ} \\
+      \midrule[0.5pt]
+      Ngô Quang Thế & Thị giác, tích hợp, phần cứng & YOLOv8n, giải mã UART, tích hợp và TTC & 36\% \\
+      \addlinespace[4pt]
+      Lê Anh Khoa & Giao diện HMI & PyQt6 đa luồng, radar 2D, xuất báo cáo & 33\% \\
+      \addlinespace[4pt]
+      Huỳnh Ngọc Tịnh Phong & Kiến trúc, dữ liệu & Kiến trúc 5 tầng, DBProxy, RBAC & 31\% \\
+      \bottomrule[1.0pt]
+    \end{tabularx}}
+  \end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 3: NỘI DUNG BÁO CÁO TỔNG THỂ
+% ------------------------------------------------------------------------------
+\begin{frame}{Nội dung báo cáo}
+  \vfill
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=12pt, bottom=12pt, left=16pt, right=16pt
+  ]
+    {\fontsize{9.5pt}{16.0pt}\selectfont\bfseries
+    \begin{enumerate}[\bfseries 1.]
+      \setlength{\itemsep}{5pt}
+      \item \color{DarkMain} Bài toán và yêu cầu hệ thống
+      \item \color{DarkMain} Kiến trúc và mô hình UML
+      \item \color{DarkMain} Thuật toán tích hợp cảm biến
+      \item \color{DarkMain} Triển khai hệ thống
+      \item \color{DarkMain} Kết quả thực nghiệm
+      \item \color{DarkMain} Kiểm thử, hạn chế và hướng phát triển
+    \end{enumerate}}
+  \end{tcolorbox}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 4: TRANG BÌA PHẦN I
+% ------------------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[FacultyYellow] 
+      ([shift={(12.40cm, 0)}]current page.north west) -- 
+      ([shift={(12.90cm, 0)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.10cm)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.60cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(13.00cm, 0)}]current page.north west) -- 
+      (current page.north east) -- 
+      ([shift={(16.00cm, -3.00cm)}]current page.north west) -- cycle;
+
+    \fill[FacultyYellow] 
+      ([shift={(0, -5.90cm)}]current page.north west) -- 
+      ([shift={(0, -5.40cm)}]current page.north west) -- 
+      ([shift={(3.60cm, -9.00cm)}]current page.north west) -- 
+      ([shift={(3.10cm, -9.00cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(0, -6.00cm)}]current page.north west) -- 
+      (current page.south west) -- 
+      ([shift={(3.00cm, -9.00cm)}]current page.north west) -- cycle;
+
+    \node[anchor=center] at (current page.center) {
+      \begin{minipage}{14.5cm}
+        \centering
+        {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN I}\\[0.25cm]
+        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} BÀI TOÁN VÀ YÊU CẦU HỆ THỐNG}
+      \end{minipage}
+    };
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 5: MỖI CẢM BIẾN CÓ HẠN CHẾ RIÊNG
+% ------------------------------------------------------------------------------
+\begin{frame}{Hạn chế của mỗi cảm biến riêng lẻ}
+  \vspace{-0.15cm}
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=8pt, bottom=8pt, left=10pt, right=10pt
+  ]
+    {\fontsize{8.5pt}{12.5pt}\selectfont
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.30}
+    \begin{tabularx}{\textwidth}{@{} >{\bfseries}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X @{}}
+      \toprule[1.0pt]
+      & \textbf{Camera} & \textbf{Radar FMCW 24 GHz} \\
+      \midrule[0.5pt]
+      Ưu điểm & Nhận dạng loại đối tượng & Đo khoảng cách và vận tốc (Doppler), ít chịu ảnh hưởng thời tiết \\
+      \addlinespace[4pt]
+      Hạn chế & Khó đo khoảng cách; kém khi thiếu sáng, mưa, sương & Không phân loại đối tượng; dễ báo giả từ vật tĩnh \\
+      \bottomrule[1.0pt]
+    \end{tabularx}}
+  \end{tcolorbox}
+  
+  \vspace{0.25cm}
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, halign=center, top=5pt, bottom=5pt, left=8pt, right=8pt
+  ]
+    {\fontsize{8.5pt}{11.0pt}\selectfont\bfseries\color{FacultyNavy}
+    Kết luận: Tích hợp hai cảm biến giúp bù trừ nhược điểm, nhận diện chính xác và đo cự ly tin cậy để cảnh báo va chạm.}
+  \end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 6: CÁC CHỈ TIÊU SRS ĐÃ HOÀN THÀNH
+% ------------------------------------------------------------------------------
+\begin{frame}{Các chỉ tiêu đặc tả SRS (11/11)}
+  \vfill
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=6pt, bottom=6pt, left=8pt, right=8pt
+  ]
+    {\fontsize{7.1pt}{9.6pt}\selectfont
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.14}
+    \begin{tabularx}{\textwidth}{@{} >{\bfseries}l >{\raggedright\arraybackslash}X c >{\bfseries}c c @{}}
+      \toprule[0.9pt]
+      \textbf{Mã YC} & \textbf{Chỉ tiêu đặc tả SRS} & \textbf{Ngưỡng SRS} & \textbf{Kết quả thực tế} & \textbf{Đánh giá} \\
+      \midrule[0.4pt]
+      PERF-01 & Tốc độ xử lý khung hình video & $\ge 25\text{ FPS}$ & 31,4 FPS (TB CPU) & \textbf{Đạt} \\
+      \addlinespace[1.5pt]
+      PERF-02 & Độ trễ xử lý cảm biến $\rightarrow$ UI & $< 100\text{ ms}$ & 47,8 ms & \textbf{Đạt} \\
+      \addlinespace[1.5pt]
+      UI-01..03 & Phản hồi thao tác / màn hình / tìm kiếm & $\le 3\text{ s} / \le 10\text{ s}$ & 5,0 / 30,4 / 12,98 ms & \textbf{Đạt} \\
+      \addlinespace[1.5pt]
+      SENS-01 & Cự ly \& sai số đo Radar 24 GHz & $0{,}5\text{--}6{,}0\text{ m};\ \le \pm 5\text{ cm}$ & 0,52--5,85 m; $< 4{,}2\text{ cm}$ ($N=50$) & \textbf{Đạt} \\
+      \addlinespace[1.5pt]
+      SENS-02 & Tỷ lệ phát hiện đối tượng (Nexar) & $\ge 90\%$ & 95,2\% ($N=250$ khung) & \textbf{Đạt} \\
+      \addlinespace[1.5pt]
+      SENS-03 & Giảm báo giả vật tĩnh (lọc nền 5 s) & $\ge 90\%$ & 5/5 ca thử không báo giả & \textbf{Đạt (mẫu nhỏ)} \\
+      \addlinespace[1.5pt]
+      RES-01  & Mức tải CPU máy đo (\mbox{i7-13650HX}) & $\le 35\%$ & 18,5\% (RAM 285 MB) & \textbf{Đạt} \\
+      \addlinespace[1.5pt]
+      DATA-01 & Thời gian chuyển CSDL dự phòng & $< 1{,}5\text{ s}$ & 0,6 s (MySQL $\rightarrow$ SQLite) & \textbf{Đạt} \\
+      \addlinespace[1.5pt]
+      SEC-01  & Xác thực \& Phân quyền RBAC & PBKDF2 + Salt & Đạt (Admin / Operator) & \textbf{Đạt} \\
+      \bottomrule[0.9pt]
+    \end{tabularx}}
+  \end{tcolorbox}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 7: TRANG BÌA PHẦN II
+% ------------------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[FacultyYellow] 
+      ([shift={(12.40cm, 0)}]current page.north west) -- 
+      ([shift={(12.90cm, 0)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.10cm)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.60cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(13.00cm, 0)}]current page.north west) -- 
+      (current page.north east) -- 
+      ([shift={(16.00cm, -3.00cm)}]current page.north west) -- cycle;
+
+    \fill[FacultyYellow] 
+      ([shift={(0, -5.90cm)}]current page.north west) -- 
+      ([shift={(0, -5.40cm)}]current page.north west) -- 
+      ([shift={(3.60cm, -9.00cm)}]current page.north west) -- 
+      ([shift={(3.10cm, -9.00cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(0, -6.00cm)}]current page.north west) -- 
+      (current page.south west) -- 
+      ([shift={(3.00cm, -9.00cm)}]current page.north west) -- cycle;
+
+    \node[anchor=center] at (current page.center) {
+      \begin{minipage}{14.5cm}
+        \centering
+        {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN II}\\[0.25cm]
+        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} KIẾN TRÚC VÀ MÔ HÌNH UML}
+      \end{minipage}
+    };
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 8: KIẾN TRÚC 5 TẦNG
+% ------------------------------------------------------------------------------
+\begin{frame}{Kiến trúc hệ thống 5 tầng}
+  \vfill
+  \centering
+  \begin{tikzpicture}[scale=0.95, transform shape]
+    % Tầng 5: Presentation
+    \node[diagbox, text width=14.4cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=4.5pt] (L5) at (0, 3.0)
+      {{\fontsize{9.4pt}{11.0pt}\selectfont\bfseries TẦNG 5: GIAO DIỆN HMI (PyQt6)}\\[2pt]
+       {\fontsize{8.2pt}{9.6pt}\selectfont\color{TextMuted} Radar 2D, âm thanh, nhật ký sự cố}};
+
+    % Tầng 4: Persistence
+    \node[diagbox, text width=14.4cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=4.5pt] (L4) at (0, 1.5)
+      {{\fontsize{9.4pt}{11.0pt}\selectfont\bfseries TẦNG 4: DỮ LIỆU (DBProxy)}\\[2pt]
+       {\fontsize{8.2pt}{9.6pt}\selectfont\color{TextMuted} MySQL, tự chuyển sang SQLite khi mất kết nối}};
+
+    % Tầng 3: Core AI & Fusion
+    \node[diagbox, text width=14.4cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=4.5pt] (L3) at (0, 0.0)
+      {{\fontsize{9.4pt}{11.0pt}\selectfont\bfseries TẦNG 3: XỬ LÝ VÀ TÍCH HỢP}\\[2pt]
+       {\fontsize{8.2pt}{9.6pt}\selectfont\color{TextMuted} YOLOv8n, ánh xạ pinhole, bộ đệm trượt 100 ms, TTC + FSM}};
+
+    % Tầng 2: Data Acquisition
+    \node[diagbox, text width=14.4cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=4.5pt] (L2) at (0, -1.5)
+      {{\fontsize{9.4pt}{11.0pt}\selectfont\bfseries TẦNG 2: THU THẬP ĐA LUỒNG}\\[2pt]
+       {\fontsize{8.2pt}{9.6pt}\selectfont\color{TextMuted} \code{CameraWorker}, \code{DetectorWorker}, \code{RadarWorker}, \code{AsyncLogWorker}}};
+
+    % Tầng 1: Hardware
+    \node[diagbox, text width=14.4cm, fill=white, draw=DarkMain, line width=0.9pt, text=TextDark, inner sep=4.5pt] (L1) at (0, -3.0)
+      {{\fontsize{9.4pt}{11.0pt}\selectfont\bfseries TẦNG 1: PHẦN CỨNG}\\[2pt]
+       {\fontsize{8.2pt}{9.6pt}\selectfont\color{TextMuted} Radar HLK-LD2450, camera UVC, mạch USB--UART}};
+
+    % Mũi tên liên tầng thoáng và rõ ràng
+    \draw[flowarrow] (L1.north) -- (L2.south);
+    \draw[flowarrow] (L2.north) -- (L3.south);
+    \draw[flowarrow] (L3.north) -- (L4.south);
+    \draw[flowarrow] (L4.north) -- (L5.south);
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 9: HAI VAI TRÒ: OPERATOR VÀ ADMIN (USE CASE UML)
+% ------------------------------------------------------------------------------
+\begin{frame}{Hai vai trò: Operator và Admin}
+  \vfill
+  \centering
+  \begin{tikzpicture}[scale=0.95, transform shape]
+    % System boundary rộng thoáng cân khớp lề chung
+    \draw[DarkMain, line width=0.9pt, rounded corners=3.5pt, fill=white] (-4.4, -3.25) rectangle (5.2, 3.15);
+    \node[anchor=north, font=\fontsize{9.4pt}{11.0pt}\selectfont\bfseries\color{FacultyNavy}] at (0.4, 3.0) {Hệ thống giám sát giao thông AI (System Boundary)};
+
+    % Actors bên trái
+    \node (op) at (-7.0, 0.9) {
+      \begin{minipage}{2.4cm}
+        \centering
+        {\fontsize{9.2pt}{10.8pt}\selectfont\bfseries\color{DarkMain}Operator}\\[2pt]
+        {\fontsize{7.8pt}{9.0pt}\selectfont\color{TextMuted}(Nhân viên trực)}
+      \end{minipage}
+    };
+    \node (ad) at (-7.0, -1.8) {
+      \begin{minipage}{2.4cm}
+        \centering
+        {\fontsize{9.2pt}{10.8pt}\selectfont\bfseries\color{DarkMain}Admin}\\[2pt]
+        {\fontsize{7.8pt}{9.0pt}\selectfont\color{TextMuted}(Quản trị viên)}
+      \end{minipage}
+    };
+
+    % Kế thừa Admin -> Operator (mũi tên tam giác rỗng)
+    \draw[-{Latex[open, length=6pt, width=5pt]}, line width=0.85pt, DarkMain] (ad) -- (op) 
+      node[midway, left=3pt, font=\fontsize{7.5pt}{8.8pt}\selectfont\itshape] {kế thừa};
+
+    % Use Cases
+    \node[diagbox, text width=6.4cm, fill=white, inner sep=3.0pt] (uc_login) at (0.4, 2.2)
+      {{\fontsize{8.2pt}{9.5pt}\selectfont Đăng nhập \& xác thực tài khoản}};
+    \node[diagbox, text width=6.4cm, fill=white, inner sep=3.0pt] (uc_monitor) at (0.4, 1.2)
+      {{\fontsize{8.2pt}{9.5pt}\selectfont Giám sát camera và radar 2D Polar}};
+    \node[diagbox, text width=6.4cm, fill=white, inner sep=3.0pt] (uc_op_logs) at (0.4, 0.2)
+      {{\fontsize{8.2pt}{9.5pt}\selectfont Xem nhật ký sự cố của mình}};
+    \node[diagbox, text width=6.4cm, fill=white, inner sep=3.0pt] (uc_export) at (0.4, -0.8)
+      {{\fontsize{8.2pt}{9.5pt}\selectfont Xuất báo cáo sự cố (CSV / Excel)}};
+    \node[diagbox, text width=6.4cm, fill=white, inner sep=3.0pt] (uc_users) at (0.4, -1.8)
+      {{\fontsize{8.2pt}{9.5pt}\selectfont Quản lý tài khoản (RBAC)}};
+    \node[diagbox, text width=6.4cm, fill=white, inner sep=3.0pt] (uc_config) at (0.4, -2.75)
+      {{\fontsize{8.2pt}{9.5pt}\selectfont Cấu hình cổng COM, CSDL, ngưỡng TTC}};
+
+    % Associations: Đường liền không đầu mũi tên
+    \draw[line width=0.85pt, DarkMain] (op.east) -- (uc_monitor.west);
+    \draw[line width=0.85pt, DarkMain] (op.east) -- (uc_op_logs.west);
+    \draw[line width=0.85pt, DarkMain] (op.east) -- (uc_export.west);
+
+    \draw[line width=0.85pt, DarkMain] (ad.east) -- (uc_users.west);
+    \draw[line width=0.85pt, DarkMain] (ad.east) -- (uc_config.west);
+
+    % Includes
+    \draw[-{Stealth[length=4pt, width=3pt]}, dashed, line width=0.8pt, DarkMain] (uc_monitor.north) -- (uc_login.south)
+      node[midway, right=2pt, font=\fontsize{7.2pt}{8.4pt}\selectfont\itshape] {$\ll$include$\gg$};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 10: ĐA LUỒNG GIỮ GIAO DIỆN MƯỢT
+% ------------------------------------------------------------------------------
+\begin{frame}{Đa luồng giữ giao diện mượt}
+  \vfill
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=4pt, bottom=4pt, left=8pt, right=8pt
+  ]
+    {\fontsize{7.0pt}{9.4pt}\selectfont
+    \setlength{\tabcolsep}{4pt}
+    \renewcommand{\arraystretch}{1.10}
+    \begin{tabularx}{\textwidth}{@{} >{\bfseries}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}l @{}}
+      \toprule[1.0pt]
+      \textbf{Luồng / Lớp mã nguồn} & \textbf{Nhiệm vụ} & \textbf{Tín hiệu / Phương thức Qt} \\
+      \midrule[0.5pt]
+      \code{MainWindow} (GUI) & Điều phối HMI, Fusion, cập nhật 30 FPS & nhận \code{frame\_ready}, \code{detections\_ready}, \code{targets\_ready} \\
+      \addlinespace[1.5pt]
+      \code{CameraWorker} & Đọc khung hình camera UVC / \mbox{Iriun} & phát \code{frame\_ready} \\
+      \addlinespace[1.5pt]
+      \code{DetectorWorker} & Nhận diện YOLOv8n ONNX trên CPU & phát \code{detections\_ready} \\
+      \addlinespace[1.5pt]
+      \code{RadarWorker} & Đọc COM5 10 Hz + Kalman 2D & phát \code{targets\_ready} \\
+      \addlinespace[1.5pt]
+      \code{AsyncLogWorker} & Lưu ảnh \& ghi nhật ký qua hàng đợi FIFO & gọi \code{queue\_save\_incident()} \\
+      \bottomrule[1.0pt]
+    \end{tabularx}}
+  \end{tcolorbox}
+  
+  \vspace{0.10cm}
+  \begin{tikzpicture}[scale=0.73, transform shape]
+    % Giãn khoảng cách dọc đều 1.25 giữa 3 worker để viền tuyệt đối không chạm nhau
+    \node[subbox, text width=3.8cm] (c_th) at (-6.0, 1.25) {{\fontsize{8.0pt}{9.2pt}\selectfont\bfseries CameraWorker}\\[1.5pt]{\fontsize{6.8pt}{8.0pt}\selectfont 30 FPS UVC/Iriun}};
+    \node[subbox, text width=3.8cm] (d_th) at (-6.0, 0.00) {{\fontsize{8.0pt}{9.2pt}\selectfont\bfseries DetectorWorker}\\[1.5pt]{\fontsize{6.8pt}{8.0pt}\selectfont YOLOv8n ONNX}};
+    \node[subbox, text width=3.8cm] (r_th) at (-6.0, -1.25) {{\fontsize{8.0pt}{9.2pt}\selectfont\bfseries RadarWorker}\\[1.5pt]{\fontsize{6.8pt}{8.0pt}\selectfont COM5 10 Hz + Kalman}};
+    \node[diagbox, text width=4.2cm, minimum height=3.05cm] (gui) at (0.2, 0.00) {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries MainWindow (GUI)}\\[3pt]{\fontsize{6.8pt}{8.2pt}\selectfont FusionEngine + HMI 30 FPS}};
+    \node[subbox, text width=3.8cm] (db_lg) at (6.3, 0.00) {{\fontsize{8.0pt}{9.2pt}\selectfont\bfseries AsyncLogWorker}\\[1.5pt]{\fontsize{6.8pt}{8.0pt}\selectfont Hàng đợi ghi DBProxy}};
+
+    \draw[flowarrow] (c_th.east) -- (gui.west |- c_th.east) node[midway, above=2pt, font=\fontsize{6.6pt}{7.6pt}\selectfont, fill=white, inner sep=1pt] {frame\_ready};
+    \draw[flowarrow] (d_th.east) -- (gui.west) node[midway, above=2pt, font=\fontsize{6.6pt}{7.6pt}\selectfont, fill=white, inner sep=1pt] {detections\_ready};
+    \draw[flowarrow] (r_th.east) -- (gui.west |- r_th.east) node[midway, above=2pt, font=\fontsize{6.6pt}{7.6pt}\selectfont, fill=white, inner sep=1pt] {targets\_ready};
+    \draw[flowarrow] (gui.east) -- (db_lg.west) node[midway, above=2pt, font=\fontsize{6.4pt}{7.4pt}\selectfont, fill=white, inner sep=1pt] {queue\_save\_incident};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 11: LUỒNG XỬ LÝ MỘT CẢNH BÁO (SEQUENCE DIAGRAM)
+% ------------------------------------------------------------------------------
+\begin{frame}{Luồng xử lý một cảnh báo}
+  \vfill
+  \centering
+  \begin{tikzpicture}[scale=0.88, transform shape]
+    % Lifelines phủ trọn chiều ngang 14.4cm với khe hở thoáng
+    \node[diagbox, minimum height=0.56cm, text width=2.05cm] (l_hw) at (-6.5, 2.85) {{\fontsize{7.6pt}{8.8pt}\selectfont Phần cứng}};
+    \node[diagbox, minimum height=0.56cm, text width=2.25cm] (l_wk) at (-3.9, 2.85) {{\fontsize{7.2pt}{8.4pt}\selectfont Radar/Cam/Det}};
+    \node[diagbox, minimum height=0.56cm, text width=2.05cm] (l_fe) at (-1.3, 2.85) {{\fontsize{7.6pt}{8.8pt}\selectfont FusionEngine}};
+    \node[diagbox, minimum height=0.56cm, text width=2.05cm] (l_ui) at (1.3, 2.85)  {{\fontsize{7.6pt}{8.8pt}\selectfont MainWindow}};
+    \node[diagbox, minimum height=0.56cm, text width=2.25cm] (l_lg) at (3.9, 2.85)  {{\fontsize{7.2pt}{8.4pt}\selectfont AsyncLogWorker}};
+    \node[diagbox, minimum height=0.56cm, text width=2.05cm] (l_db) at (6.5, 2.85)  {{\fontsize{7.6pt}{8.8pt}\selectfont DBProxy}};
+
+    \draw[dasharrow, -] (l_hw.south) -- (-6.5, -2.90);
+    \draw[dasharrow, -] (l_wk.south) -- (-3.9, -2.90);
+    \draw[dasharrow, -] (l_fe.south) -- (-1.3, -2.90);
+    \draw[dasharrow, -] (l_ui.south) -- (1.3, -2.90);
+    \draw[dasharrow, -] (l_lg.south) -- (3.9, -2.90);
+    \draw[dasharrow, -] (l_db.south) -- (6.5, -2.90);
+
+    \draw[flowarrow] (-6.5, 2.15) -- (-3.9, 2.15)
+      node[midway, above=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1pt] {1. Gói UART \& ảnh};
+
+    \draw[flowarrow] (-3.9, 1.45) -- (-1.3, 1.45)
+      node[midway, above=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1pt] {2. Mục tiêu \& BBoxes};
+
+    \draw[flowarrow] (-1.3, 0.75) -- (1.3, 0.75)
+      node[midway, above=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1pt] {3. Ghép cặp, TTC, FSM};
+
+    \draw[flowarrow] (1.3, 0.12) -- (2.1, 0.12) -- (2.1, -0.45) -- (1.3, -0.45)
+      node[pos=0.5, right=3.5pt, font=\fontsize{6.6pt}{7.6pt}\selectfont, fill=white, inner sep=1pt] {4. Vẽ radar, phát âm báo};
+
+    \draw[flowarrow] (1.3, -1.08) -- (3.9, -1.08)
+      node[midway, above=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1pt] {5. queue\_save\_incident()};
+
+    \draw[flowarrow] (3.9, -1.75) -- (6.5, -1.75)
+      node[midway, above=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1pt] {6. Ghi CSDL};
+
+    \draw[dasharrow] (6.5, -2.42) -- (1.3, -2.42)
+      node[midway, above=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1pt] {7. Trạng thái ghi (chuyển SQLite 0,6 s nếu mất kết nối)};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 12: TRANG BÌA PHẦN III
+% ------------------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[FacultyYellow] 
+      ([shift={(12.40cm, 0)}]current page.north west) -- 
+      ([shift={(12.90cm, 0)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.10cm)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.60cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(13.00cm, 0)}]current page.north west) -- 
+      (current page.north east) -- 
+      ([shift={(16.00cm, -3.00cm)}]current page.north west) -- cycle;
+
+    \fill[FacultyYellow] 
+      ([shift={(0, -5.90cm)}]current page.north west) -- 
+      ([shift={(0, -5.40cm)}]current page.north west) -- 
+      ([shift={(3.60cm, -9.00cm)}]current page.north west) -- 
+      ([shift={(3.10cm, -9.00cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(0, -6.00cm)}]current page.north west) -- 
+      (current page.south west) -- 
+      ([shift={(3.00cm, -9.00cm)}]current page.north west) -- cycle;
+
+    \node[anchor=center] at (current page.center) {
+      \begin{minipage}{14.5cm}
+        \centering
+        {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN III}\\[0.25cm]
+        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} THUẬT TOÁN TÍCH HỢP CẢM BIẾN}
+      \end{minipage}
+    };
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 13: GHÉP ĐIỂM RADAR VỚI KHUNG NHẬN DẠNG
+% ------------------------------------------------------------------------------
+\begin{frame}{Ghép điểm radar với khung nhận dạng}
+  \vfill
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=8pt, bottom=8pt, left=12pt, right=12pt
+  ]
+    {\fontsize{9.2pt}{13.5pt}\selectfont
+    \begin{itemize}
+      \setlength{\itemsep}{6pt}
+      \item \textbf{Đổi điểm radar sang tọa độ không gian:} $X_R, Y_R, Z_R = h_{\text{sensor}}$ (từ tọa độ cực $r, \theta$).
+      \item \textbf{Chiếu lên ảnh theo mô hình lỗ kim (pinhole):}
+      $$\begin{bmatrix} u \\ v \\ 1 \end{bmatrix} = \frac{1}{Y_C} \begin{bmatrix} f_x & 0 & c_x \\ 0 & f_y & c_y \\ 0 & 0 & 1 \end{bmatrix} \begin{bmatrix} X_R + \Delta X \\ Y_R + \Delta Y \\ Z_R + \Delta Z \end{bmatrix}$$
+      \item \textbf{Ghép cặp \& dự phòng (\code{FusionEngine}):} Bù góc \textbf{Yaw}, bù trễ $100\text{ ms}$, Mahalanobis ($d_M^2 \le 4{,}5$) + \textbf{Hungarian 1-1}; tự động dự phòng Radar khi Camera mờ/tối và giữ dấu người bị che khuất RCS.
+    \end{itemize}}
+  \end{tcolorbox}
+  
+  \vspace{0.25cm}
+  \centering
+  {\fontsize{8.0pt}{10.0pt}\selectfont\color{TextMuted}
+  Chú thích: $(f_x, f_y)$ tiêu cự ($f_x = \frac{W}{2\tan(\text{HFOV}/2)}$); $(c_x, c_y)$ tâm ảnh; $\Delta$ độ lệch vị trí lắp radar--camera.}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 14: QUY TRÌNH HỢP NHẤT
+% ------------------------------------------------------------------------------
+\begin{frame}{Quy trình tích hợp cảm biến}
+  \vfill
+  \centering
+  \begin{tikzpicture}[scale=0.89, transform shape]
+    % Khối Camera
+    \node[subbox, text width=3.8cm, fill=white, inner sep=4pt] (cam_in) at (-6.0, 1.55)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries Camera (30 FPS)}\\[2pt]
+       {\fontsize{7.2pt}{8.4pt}\selectfont\color{TextMuted} Khung nhận dạng + phân loại}};
+
+    % Khối Radar
+    \node[subbox, text width=3.8cm, fill=white, inner sep=4pt] (rad_in) at (-6.0, -0.75)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries Radar (10 Hz)}\\[2pt]
+       {\fontsize{7.2pt}{8.4pt}\selectfont\color{TextMuted} Khoảng cách, vận tốc Doppler}};
+
+    % Khối Buffer trượt
+    \node[diagbox, text width=4.0cm, fill=white, inner sep=4pt] (buf) at (-0.2, -0.75)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries Bộ đệm trượt}\\[2pt]
+       {\fontsize{7.2pt}{8.4pt}\selectfont\color{TextMuted} Đồng bộ thời gian hai luồng}};
+
+    % Khối Ghép cặp Matcher
+    \node[diagbox, text width=4.2cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=4pt] (fuse) at (-0.2, 1.55)
+      {{\fontsize{8.6pt}{10.0pt}\selectfont\bfseries Bộ ghép cặp}\\[2pt]
+       {\fontsize{7.0pt}{8.4pt}\selectfont\color{TextMuted} Cổng YOLO + \mbox{Mahalanobis}\\$\rightarrow$ Hungarian 1-1}};
+
+    % Mũi tên có nhãn rõ thoáng
+    \draw[flowarrow] (cam_in.east) -- (fuse.west)
+      node[midway, above=2.5pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1.5pt] {Khung nhận dạng};
+    \draw[flowarrow] (rad_in.east) -- (buf.west)
+      node[midway, above=2.5pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1.5pt] {100 ms};
+    \draw[flowarrow] (buf.north) -- (fuse.south)
+      node[midway, right=3.0pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1.5pt] {Mục tiêu đồng bộ};
+
+    % Khối kết quả minh họa
+    \node[diagbox, text width=4.0cm, fill=white, draw=DarkMain, line width=0.9pt, inner sep=4pt] (out) at (5.6, 0.4)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries Kết quả tích hợp}\\[2pt]
+       {\fontsize{7.2pt}{8.4pt}\selectfont\color{TextMuted} $d = 2{,}25\text{ m} \;\cdot\; v = -1{,}5\text{ m/s}$\\[2pt]$TTC = 1{,}5\text{ s} \rightarrow$ \textbf{Báo động}}};
+
+    \draw[flowarrow] (fuse.east) -| (out.north)
+      node[pos=0.35, above=2.5pt, font=\fontsize{6.8pt}{7.8pt}\selectfont, fill=white, inner sep=1.5pt] {Cặp đối tượng tích hợp};
+  \end{tikzpicture}
+  
+  \vspace{0.35cm}
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=6pt, bottom=6pt, left=8pt, right=8pt
+  ]
+    \centering
+    {\fontsize{8.0pt}{10.5pt}\selectfont\textbf{Ví dụ:} Người đi bộ $\cdot$ $d = 2{,}25\text{ m}$ $\cdot$ $v = -1{,}5\text{ m/s}$ (5,4 km/h) $\cdot$ $TTC = 1{,}5\text{ s} < 1{,}8\text{ s} \rightarrow$ \textbf{Báo động}.}
+  \end{tcolorbox}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 15: TTC VÀ MÁY TRẠNG THÁI CẢNH BÁO
+% ------------------------------------------------------------------------------
+\begin{frame}{TTC và máy trạng thái cảnh báo}
+  \vfill
+  \centering
+  {\fontsize{8.4pt}{10.2pt}\selectfont
+  $$TTC = \frac{d}{-v_r}, \quad v_r < 0 \quad (v_{\text{close}} = -v_r)$$}
+  
+  \vspace{-0.18cm}
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=4pt, bottom=4pt, left=8pt, right=8pt
+  ]
+    {\fontsize{7.1pt}{9.4pt}\selectfont
+    \setlength{\tabcolsep}{5pt}
+    \renewcommand{\arraystretch}{1.12}
+    \begin{tabularx}{\textwidth}{@{} >{\bfseries}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{4.3cm} @{}}
+      \toprule[0.8pt]
+      \textbf{Mức} & \textbf{Điều kiện kích hoạt} & \textbf{Phản ứng} \\
+      \midrule[0.4pt]
+      1 -- An toàn & $TTC \ge 3{,}0\text{ s}$ và $d \ge 3{,}5\text{ m}$ (hạ sau trễ $\ge 1{,}0\text{ s}$) & Viền xanh, im lặng \\
+      \addlinespace[1.5pt]
+      2 -- Cảnh báo & $1{,}8\text{ s} \le TTC < 3{,}0\text{ s}$ hoặc $1{,}8\text{ m} \le d < 3{,}5\text{ m}$ (hoặc đứng yên $< 1{,}8\text{ m}$) & Viền cam, âm ngắt quãng \\
+      \addlinespace[1.5pt]
+      3 -- Báo động & $TTC < 1{,}8\text{ s}$ hoặc ($d < 1{,}8\text{ m}$ và $v_{\text{close}} \ge 0{,}3\text{ m/s}$) & Viền đỏ nhấp nháy, còi, lưu sự cố \\
+      \bottomrule[0.8pt]
+    \end{tabularx}}
+  \end{tcolorbox}
+
+  \vspace{0.08cm}
+  \begin{tikzpicture}[scale=0.80, transform shape]
+    \node[diagbox, text width=3.5cm] (s1) at (-4.9, 0) {{\fontsize{8.2pt}{9.4pt}\selectfont\bfseries 1 -- An toàn}\\[1.5pt]{\fontsize{6.8pt}{8.0pt}\selectfont Viền xanh, im lặng}};
+    \node[diagbox, text width=3.5cm] (s2) at (0.0, 0) {{\fontsize{8.2pt}{9.4pt}\selectfont\bfseries 2 -- Cảnh báo}\\[1.5pt]{\fontsize{6.8pt}{8.0pt}\selectfont Viền cam, âm ngắt quãng}};
+    \node[diagbox, text width=3.5cm] (s3) at (4.9, 0) {{\fontsize{8.2pt}{9.4pt}\selectfont\bfseries 3 -- Báo động}\\[1.5pt]{\fontsize{6.8pt}{8.0pt}\selectfont Viền đỏ nhấp nháy, còi}};
+
+    \draw[flowarrow] (s1.north) to[bend left=18] node[midway, above=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont] {$TTC < 3{,}0\text{ s}$ hoặc $d < 3{,}5\text{ m}$} (s2.north);
+    \draw[flowarrow] (s2.north) to[bend left=18] node[midway, above=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont] {$TTC < 1{,}8\text{ s}$ hoặc $d<1{,}8\text{ m}$ (động)} (s3.north);
+    \draw[flowarrow] (s3.south) to[bend left=18] node[midway, below=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont] {Hạ sau trễ $\ge 1{,}0\text{ s}$} (s2.south);
+    \draw[flowarrow] (s2.south) to[bend left=18] node[midway, below=2pt, font=\fontsize{6.8pt}{7.8pt}\selectfont] {$TTC \ge 3{,}0\text{ s}$ \& $d \ge 3{,}5\text{ m}$ ($\ge 1{,}0\text{ s}$)} (s1.south);
+  \end{tikzpicture}
+  
+  \vspace{0.08cm}
+  {\fontsize{7.3pt}{8.6pt}\selectfont\color{TextMuted}
+  Hysteresis: Nâng mức tức thì (0 ms); hạ mức sau trễ $\ge 1{,}0\text{ s}$. Vật đứng yên ($v_{\text{close}} < 0{,}3\text{ m/s}$) ở gần chỉ giữ mức Cảnh báo.}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 16: TRANG BÌA PHẦN IV
+% ------------------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[FacultyYellow] 
+      ([shift={(12.40cm, 0)}]current page.north west) -- 
+      ([shift={(12.90cm, 0)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.10cm)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.60cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(13.00cm, 0)}]current page.north west) -- 
+      (current page.north east) -- 
+      ([shift={(16.00cm, -3.00cm)}]current page.north west) -- cycle;
+
+    \fill[FacultyYellow] 
+      ([shift={(0, -5.90cm)}]current page.north west) -- 
+      ([shift={(0, -5.40cm)}]current page.north west) -- 
+      ([shift={(3.60cm, -9.00cm)}]current page.north west) -- 
+      ([shift={(3.10cm, -9.00cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(0, -6.00cm)}]current page.north west) -- 
+      (current page.south west) -- 
+      ([shift={(3.00cm, -9.00cm)}]current page.north west) -- cycle;
+
+    \node[anchor=center] at (current page.center) {
+      \begin{minipage}{14.5cm}
+        \centering
+        {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN IV}\\[0.25cm]
+        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} TRIỂN KHAI HỆ THỐNG}
+      \end{minipage}
+    };
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 17: KẾT NỐI RADAR VÀ KHUNG DỮ LIỆU
+% ------------------------------------------------------------------------------
+\begin{frame}{Kết nối radar và khung dữ liệu}
+  \vfill
+  \centering
+  \begin{tikzpicture}[scale=0.95, transform shape]
+    \node[diagbox, text width=3.8cm, inner sep=4.5pt] (rad) at (-5.3, 0)
+      {{\fontsize{8.6pt}{10.0pt}\selectfont\bfseries Radar HLK-LD2450}\\[2pt]
+       {\fontsize{7.4pt}{8.6pt}\selectfont\color{TextMuted} 24 GHz FMCW $\cdot$ 10 Hz}};
+       
+    \node[diagbox, text width=3.8cm, inner sep=4.5pt] (ic) at (0.0, 0)
+      {{\fontsize{8.6pt}{10.0pt}\selectfont\bfseries Mạch CH340/CP2102}\\[2pt]
+       {\fontsize{7.4pt}{8.6pt}\selectfont\color{TextMuted} Chuyển đổi USB--UART}};
+       
+    \node[diagbox, text width=3.8cm, inner sep=4.5pt] (pc) at (5.3, 0)
+      {{\fontsize{8.6pt}{10.0pt}\selectfont\bfseries Máy tính giám sát}\\[2pt]
+       {\fontsize{7.4pt}{8.6pt}\selectfont\color{TextMuted} COM5 $\cdot$ 256 000 bps}};
+
+    \draw[flowarrow] (rad.east) -- (ic.west) node[midway, above=2.5pt, font=\fontsize{7.2pt}{8.2pt}\selectfont, fill=white, inner sep=1.5pt] {UART};
+    \draw[flowarrow] (ic.east) -- (pc.west) node[midway, above=2.5pt, font=\fontsize{7.2pt}{8.2pt}\selectfont, fill=white, inner sep=1.5pt] {USB};
+  \end{tikzpicture}
+  
+  \vspace{0.40cm}
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=10pt, bottom=10pt, left=12pt, right=12pt
+  ]
+    {\fontsize{9.0pt}{14.0pt}\selectfont
+    \begin{itemize}
+      \setlength{\itemsep}{5pt}
+      \item \textbf{Khung dữ liệu mục tiêu:} Header $\cdot$ 3 mục tiêu $\times$ 8 byte ($X, Y$, vận tốc có dấu bit 15, độ phân giải) $\cdot$ Tail.
+      \item \textbf{Quy ước vận tốc:} Vận tốc âm ($V < 0$) đang tiến lại gần; vận tốc dương ($V > 0$) đang rời xa.
+    \end{itemize}}
+  \end{tcolorbox}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 18: DBPROXY: TỰ CHUYỂN CSDL KHI MẤT KẾT NỐI
+% ------------------------------------------------------------------------------
+\begin{frame}{DBProxy: tự chuyển CSDL khi mất kết nối}
+  \vfill
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=8pt, bottom=8pt, left=12pt, right=12pt
+  ]
+    {\fontsize{9.0pt}{13.5pt}\selectfont
+    \begin{itemize}
+      \setlength{\itemsep}{4pt}
+      \item \textbf{Chuẩn hóa truy vấn:} Lớp \code{DBProxyCursor} tự động dịch tham số SQL (\texttt{?} $\leftrightarrow$ \texttt{\%s}).
+      \item \textbf{Cơ chế dự phòng:} Ưu tiên MySQL (cổng 3306); mất kết nối thì chuyển sang SQLite (\texttt{traffic\_radar\_system.db}) trong 0,6 s.
+      \item \textbf{Giám sát trực quan:} Kiểm tra cổng 3306 mỗi 3 s và tự đồng bộ \code{sync\_sqlite\_to\_mysql()} khi có kết nối lại.
+    \end{itemize}}
+  \end{tcolorbox}
+  
+  \vspace{0.35cm}
+  \centering
+  \begin{tikzpicture}[scale=0.94, transform shape]
+    \node[diagbox, text width=3.6cm, inner sep=4pt] (app) at (-5.4, 0) {{\fontsize{8.6pt}{10.0pt}\selectfont\bfseries Ứng dụng}\\[2pt]{\fontsize{7.4pt}{8.6pt}\selectfont Giao diện HMI}};
+    \node[diagbox, text width=3.6cm, inner sep=4pt] (prx) at (-0.1, 0) {{\fontsize{8.6pt}{10.0pt}\selectfont\bfseries DBProxy}\\[2pt]{\fontsize{7.4pt}{8.6pt}\selectfont Điều phối CSDL}};
+    \node[subbox, text width=3.5cm, inner sep=4pt] (my) at (5.2, 0.85) {{\fontsize{8.6pt}{10.0pt}\selectfont\bfseries MySQL (3306)}\\[2pt]{\fontsize{7.2pt}{8.4pt}\selectfont Bình thường}};
+    \node[subbox, text width=3.5cm, inner sep=4pt] (sq) at (5.2, -0.85) {{\fontsize{8.6pt}{10.0pt}\selectfont\bfseries SQLite (0,6 s)}\\[2pt]{\fontsize{7.2pt}{8.4pt}\selectfont Mất kết nối}};
+
+    \draw[flowarrow] (app.east) -- (prx.west) node[midway, above=2.5pt, font=\fontsize{7.0pt}{8.0pt}\selectfont, fill=white, inner sep=1.5pt] {SQL chuẩn};
+    \draw[flowarrow] (prx.east) -- (my.west);
+    \draw[dasharrow] (prx.east) -- (sq.west);
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 20: THIẾT KẾ CƠ SỞ DỮ LIỆU (ERD 5 BẢNG - CÂN GIỮA VỚI USERS Ở TÂM)
+% ------------------------------------------------------------------------------
+\begin{frame}{Thiết kế cơ sở dữ liệu (ERD 5 bảng)}
+  \vfill
+  \centering
+  \begin{tikzpicture}[scale=0.88, transform shape]
+    % Tâm: users ở giữa, 4 bảng còn lại bao quanh đối xứng 2 bên -> không có đường FK vòng dài
+    \node[diagbox, text width=4.3cm, inner sep=4pt] (t_users) at (0.0, 0.25)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries users (Trung tâm)}\\[2pt]
+       {\fontsize{6.6pt}{8.0pt}\selectfont \underline{id} (PK) $\cdot$ username $\cdot$ password\_hash\\salt $\cdot$ role $\cdot$ failed\_attempts $\cdot$ is\_locked}};
+
+    \node[diagbox, text width=4.2cm, inner sep=4pt] (t_incidents) at (-5.3, 1.45)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries incidents}\\[2pt]
+       {\fontsize{6.6pt}{8.0pt}\selectfont \underline{id} (PK) $\cdot$ user\_id (FK) $\cdot$ start\_time\\max\_severity $\cdot$ min\_distance\_m $\cdot$ min\_ttc\_sec}};
+
+    \node[diagbox, text width=4.2cm, inner sep=4pt] (t_alerts) at (5.3, 1.45)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries alert\_logs}\\[2pt]
+       {\fontsize{6.6pt}{8.0pt}\selectfont \underline{id} (PK) $\cdot$ user\_id (FK) $\cdot$ timestamp\\object\_type $\cdot$ distance\_m $\cdot$ ttc\_sec $\cdot$ severity}};
+
+    \node[diagbox, text width=4.2cm, inner sep=4pt] (t_login) at (-5.3, -1.05)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries login\_log}\\[2pt]
+       {\fontsize{6.6pt}{8.0pt}\selectfont \underline{id} (PK) $\cdot$ timestamp $\cdot$ username\\result $\cdot$ ip\_address}};
+
+    \node[diagbox, text width=4.2cm, inner sep=4pt] (t_settings) at (5.3, -1.05)
+      {{\fontsize{8.4pt}{9.8pt}\selectfont\bfseries system\_settings}\\[2pt]
+       {\fontsize{6.6pt}{8.0pt}\selectfont \underline{key} (PK) $\cdot$ value}};
+
+    % Đường nối ngắn gọn, sạch đẹp không đè chữ
+    \draw[flowarrow] (t_incidents.east) -| ([xshift=-1.0cm]t_users.north)
+      node[pos=0.30, above=2pt, font=\fontsize{6.6pt}{7.6pt}\selectfont, fill=white, inner sep=1pt] {FK (user\_id)};
+    \draw[flowarrow] (t_alerts.west) -| ([xshift=1.0cm]t_users.north)
+      node[pos=0.30, above=2pt, font=\fontsize{6.6pt}{7.6pt}\selectfont, fill=white, inner sep=1pt] {FK (user\_id)};
+    \draw[dasharrow] (t_login.east) -| (t_users.south)
+      node[pos=0.30, below=2pt, font=\fontsize{6.6pt}{7.6pt}\selectfont, fill=white, inner sep=1pt] {username};
+  \end{tikzpicture}
+  
+  \vspace{0.25cm}
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, halign=center, top=5pt, bottom=5pt, left=8pt, right=8pt
+  ]
+    {\fontsize{7.8pt}{10.0pt}\selectfont
+    Khóa ngoại thực tế (\texttt{database.py}): \texttt{incidents.user\_id} và \texttt{alert\_logs.user\_id} $\rightarrow$ \texttt{users.id}; \texttt{login\_log} theo dõi theo \texttt{username}.}
+  \end{tcolorbox}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 20: PHÂN QUYỀN THEO VAI TRÒ (RBAC)
+% ------------------------------------------------------------------------------
+\begin{frame}{Phân quyền theo vai trò (RBAC)}
+  \vfill
+  \centering
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, top=8pt, bottom=8pt, left=12pt, right=12pt
+  ]
+    {\fontsize{9.0pt}{13.5pt}\selectfont
+    \setlength{\tabcolsep}{6pt}
+    \renewcommand{\arraystretch}{1.28}
+    \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}X >{\centering\arraybackslash}c >{\centering\arraybackslash}c @{}}
+      \toprule[1.0pt]
+      \textbf{Chức năng} & \textbf{Operator} & \textbf{Admin} \\
+      \midrule[0.5pt]
+      Giám sát trực tiếp & Có & Có \\
+      \addlinespace[3pt]
+      Xem nhật ký sự cố & Chỉ của mình & Tất cả, lọc theo tài khoản \\
+      \addlinespace[3pt]
+      Xuất CSV / Excel (UTF-8 BOM) & Chỉ của mình & Tất cả \\
+      \addlinespace[3pt]
+      Quản lý tài khoản & Không & Có \\
+      \addlinespace[3pt]
+      Cấu hình cổng COM, CSDL, ngưỡng TTC & Không & Có \\
+      \bottomrule[1.0pt]
+    \end{tabularx}}
+  \end{tcolorbox}
+  
+  \vspace{0.25cm}
+  {\fontsize{8.0pt}{9.5pt}\selectfont\color{TextMuted}
+  Mỗi sự cố gắn \texttt{user\_id} của ca trực. Tên tài khoản chuẩn hóa: \texttt{operator01}, \texttt{operator02}, \texttt{admin01}.}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 21: TRANG BÌA PHẦN V
+% ------------------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[FacultyYellow] 
+      ([shift={(12.40cm, 0)}]current page.north west) -- 
+      ([shift={(12.90cm, 0)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.10cm)}]current page.north west) -- 
+      ([shift={(16.00cm, -3.60cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(13.00cm, 0)}]current page.north west) -- 
+      (current page.north east) -- 
+      ([shift={(16.00cm, -3.00cm)}]current page.north west) -- cycle;
+
+    \fill[FacultyYellow] 
+      ([shift={(0, -5.90cm)}]current page.north west) -- 
+      ([shift={(0, -5.40cm)}]current page.north west) -- 
+      ([shift={(3.60cm, -9.00cm)}]current page.north west) -- 
+      ([shift={(3.10cm, -9.00cm)}]current page.north west) -- cycle;
+    \fill[FacultyNavy] 
+      ([shift={(0, -6.00cm)}]current page.north west) -- 
+      (current page.south west) -- 
+      ([shift={(3.00cm, -9.00cm)}]current page.north west) -- cycle;
+
+    \node[anchor=center] at (current page.center) {
+      \begin{minipage}{14.5cm}
+        \centering
+        {\fontsize{14pt}{18pt}\selectfont\bfseries\color{FacultyYellow} PHẦN V}\\[0.25cm]
+        {\fontsize{20pt}{25pt}\selectfont\bfseries\color{FacultyNavy} KẾT QUẢ THỰC NGHIỆM}
+      \end{minipage}
+    };
+  \end{tikzpicture}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 22: GIAO DIỆN GIÁM SÁT (ẢNH SLIDE BÁO CÁO TIẾN ĐỘ LẦN 1)
+% ------------------------------------------------------------------------------
+\begin{frame}{Giao diện giám sát}
+  \vfill
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.68\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=0pt,
+        top=1pt, bottom=1pt, left=1pt, right=1pt
+      ]
+        \centering
+        \includegraphics[width=\linewidth, height=5.5cm, keepaspectratio]{figures/dashboard_live_lan1.png}
+      \end{tcolorbox}
+      \vspace{3pt}
+      \centering
+      {\fontsize{6.8pt}{8.2pt}\selectfont\color{TextMuted} Live Camera (Iriun) + Radar HLK-LD2450 (COM5): mục tiêu 1,11 m}
+    \end{column}
+
+    \begin{column}{0.30\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
+        top=6pt, bottom=6pt, left=6pt, right=6pt
+      ]
+        {\fontsize{7.2pt}{10.5pt}\selectfont
+        \begin{itemize}
+          \setlength{\itemsep}{4pt}
+          \item \textbf{26,9 FPS:} Xử lý luồng camera + radar.
+          \item \textbf{1,11 m:} Radar 2D bám mục tiêu $T_7$ (đứng yên).
+          \item \textbf{Ghi chú:} Ảnh bản cũ trước quy tắc $v_{\text{close}} \ge 0{,}3\text{ m/s}$ cho vật tĩnh.
+        \end{itemize}}
+      \end{tcolorbox}
+    \end{column}
+  \end{columns}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 23: ĐO KIỂM RADAR TRÊN COM5 (ẢNH TERMINAL SLIDE TIẾN ĐỘ LẦN 1 CẮT NÉT)
+% ------------------------------------------------------------------------------
+\begin{frame}{Đo kiểm radar trên COM5}
+  \vfill
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.68\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=0pt,
+        top=1pt, bottom=1pt, left=1pt, right=1pt
+      ]
+        \centering
+        \includegraphics[width=\linewidth, height=5.5cm, keepaspectratio]{figures/radar_com5_clean_lan1.png}
+      \end{tcolorbox}
+      \vspace{3pt}
+      \centering
+      {\fontsize{6.8pt}{8.2pt}\selectfont\color{TextMuted} Log cổng COM5 @ 256 000 bps đọc liên tục X, Y, V}
+    \end{column}
+
+    \begin{column}{0.30\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
+        top=6pt, bottom=6pt, left=6pt, right=6pt
+      ]
+        {\fontsize{7.2pt}{10.5pt}\selectfont
+        \begin{itemize}
+          \setlength{\itemsep}{4pt}
+          \item \textbf{0,52 -- 5,85 m:} Sai số TB $< 4{,}2\text{ cm}$ ($N = 50$).
+          \item \textbf{10 Hz / 256k bps:} Nhận đủ 10 000 gói UART ($0\%$ mất).
+          \item \textbf{Trong nhà:} Bắt kịp người đi bộ (chưa thử xe tốc độ cao).
+        \end{itemize}}
+      \end{tcolorbox}
+    \end{column}
+  \end{columns}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 25: THỬ NGHIỆM TRÊN VIDEO GIAO THÔNG (NEXAR) (ẢNH MÔ PHỎNG V3)
+% ------------------------------------------------------------------------------
+\begin{frame}{Thử nghiệm trên video giao thông (Nexar)}
+  \vfill
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.68\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.75pt, arc=0pt,
+        top=1pt, bottom=1pt, left=1pt, right=1pt
+      ]
+        \centering
+        \includegraphics[width=\linewidth, height=5.5cm, keepaspectratio]{figures/nexar_sim_v3.png}
+      \end{tcolorbox}
+      \vspace{3pt}
+      \centering
+      {\fontsize{6.8pt}{8.2pt}\selectfont\color{TextMuted} Video mô phỏng Nexar (\code{00004.mp4}) $\cdot$ Dữ liệu radar CSV (\code{00004.csv})}
+    \end{column}
+
+    \begin{column}{0.30\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.85pt, arc=3.0pt,
+        top=6pt, bottom=6pt, left=6pt, right=6pt
+      ]
+        {\fontsize{7.2pt}{10.5pt}\selectfont
+        \begin{itemize}
+          \setlength{\itemsep}{4pt}
+          \item \textbf{Ban ngày (00004):} \mbox{Ô tô $1{,}5\text{ m}$} vàng + 2 ô tô xa ($4{,}7$; $6{,}0\text{ m}$) xanh.
+          \item \textbf{30,0 FPS / 37,0 ms:} 5 hộp YOLOv8n + 3 mục tiêu CSV (\mbox{$1{,}47$--$6{,}01\text{ m}$}).
+          \item \textbf{Cảnh báo $1{,}47\text{ m}$:} Xe gần đứng yên (vàng), gắn nhãn \textbf{ĐANG CHẠY MÔ PHỎNG}.
+        \end{itemize}}
+      \end{tcolorbox}
+    \end{column}
+  \end{columns}
+  \vfill
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 26: HIỆU NĂNG XỬ LÝ TRÊN CPU
+% ------------------------------------------------------------------------------
+\begin{frame}{Hiệu năng xử lý trên CPU}
+  \vspace{-0.15cm}
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+        equal height group=perf26, top=6pt, bottom=6pt, left=8pt, right=8pt
+      ]
+        {\fontsize{7.4pt}{10.5pt}\selectfont
+        \setlength{\tabcolsep}{4pt}
+        \renewcommand{\arraystretch}{1.24}
+        \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}X c @{}}
+          \toprule[0.8pt]
+          \textbf{Chỉ số (CPU i7-13650HX)} & \textbf{Giá trị} \\
+          \midrule[0.4pt]
+          Tốc độ khung hình TB & \textbf{31,4 FPS} \\
+          \addlinespace[2pt]
+          Độ trễ đầu cuối & \textbf{47,8 ms} \\
+          \addlinespace[2pt]
+          Mức tải CPU & \textbf{18,5\%} \\
+          \addlinespace[2pt]
+          RAM & \textbf{285 MB} \\
+          \addlinespace[2pt]
+          Chuyển CSDL dự phòng & \textbf{0,6 s} \\
+          \bottomrule[0.8pt]
+        \end{tabularx}}
+      \end{tcolorbox}
+    \end{column}
+
+    \begin{column}{0.50\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+        equal height group=perf26, top=6pt, bottom=6pt, left=8pt, right=8pt
+      ]
+        {\fontsize{7.4pt}{11.0pt}\selectfont
+        \begin{itemize}
+          \setlength{\itemsep}{4pt}
+          \item \textbf{Ghép cặp tích hợp:} $\mathcal{O}(N_r \cdot N_c)$ ($N_r \le 3$, $N_c \le 20$), xử lý dưới \mbox{$1{,}2\text{ ms/khung}$}.
+          \item \textbf{Nhận diện YOLOv8n ONNX:} $\sim 15\text{--}28\text{ ms/khung}$ trên CPU (khớp màn hình Chẩn đoán).
+          \item \textbf{Bộ đệm trượt (100 ms):} $\mathcal{O}(1)$ mỗi thao tác.
+        \end{itemize}}
+      \end{tcolorbox}
+    \end{column}
+  \end{columns}
+  
+  \vspace{0.20cm}
+  \begin{tcolorbox}[
+    enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+    width=\textwidth, halign=center, top=5pt, bottom=5pt, left=8pt, right=8pt
+  ]
+    {\fontsize{8.0pt}{10.5pt}\selectfont\bfseries\color{FacultyNavy}
+    Kết luận: Hệ thống vận hành ổn định khi chạy nhận diện YOLOv8n ONNX trên CPU, không phụ thuộc GPU rời.}
+  \end{tcolorbox}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 27: KIỂM THỬ TỰ ĐỘNG, HẠN CHẾ VÀ HƯỚNG PHÁT TRIỂN
+% ------------------------------------------------------------------------------
+\begin{frame}{Kiểm thử tự động, hạn chế và hướng phát triển}
+  \vspace{-0.18cm}
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+        equal height group=lim27, top=6pt, bottom=6pt, left=8pt, right=8pt
+      ]
+        {\fontsize{7.4pt}{10.8pt}\selectfont
+        \textbf{\color{FacultyNavy} Kết quả kiểm thử \& Hoàn thiện}\\[4pt]
+        \begin{itemize}
+          \setlength{\itemsep}{4pt}
+          \item \textbf{PyTest (9 module):} \textbf{61 passed, 1 skipped} (SQLite offline); \textbf{62/62 passed} khi bật MySQL (cổng 3306).
+          \item \textbf{Hồ sơ thiết kế:} Trọn bộ 10 biểu đồ UML 2.5 và ma trận RTM đầy đủ trong báo cáo tổng hợp.
+          \item \textbf{Tính năng hoàn thiện:} Bù góc Yaw, bù trễ 100 ms, dự phòng Radar khi sương mù, giữ dấu che khuất RCS, PBKDF2 600 000 vòng \& ghi phiên đo MP4+CSV.
+        \end{itemize}}
+      \end{tcolorbox}
+    \end{column}
+
+    \begin{column}{0.50\textwidth}
+      \begin{tcolorbox}[
+        enhanced, colback=white, colframe=DarkMain, boxrule=0.9pt, arc=3.2pt,
+        equal height group=lim27, top=6pt, bottom=6pt, left=8pt, right=8pt
+      ]
+        {\fontsize{7.4pt}{10.8pt}\selectfont
+        \textbf{\color{FacultyNavy} Hạn chế hiện tại \& Hướng phát triển}\\[4pt]
+        \begin{itemize}
+          \setlength{\itemsep}{4pt}
+          \item \textbf{Radar đa mục tiêu:} Thử nghiệm trong nhà mới xác nhận ổn định 1 mục tiêu; cần kiểm chứng 2--3 mục tiêu di chuyển gần nhau.
+          \item \textbf{Lọc nền 5 s \& Dữ liệu:} Người đứng yên khi học nền dễ bị lọc nhầm; video Nexar dùng radar mô phỏng CSV.
+          \item \textbf{Hướng phát triển:} Thu thập phiên đo thật 2--3 người bằng công cụ ghi MP4+CSV và mở rộng lên Radar 77 GHz + CAN Bus.
+        \end{itemize}}
+      \end{tcolorbox}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------------------------
+% SLIDE 28: CẢM ƠN
+% ------------------------------------------------------------------------------
+\begin{frame}{Lời cảm ơn}
+  \vfill
+  \begin{center}
+    {\fontsize{21pt}{34pt}\selectfont\bfseries\color{FacultyNavy}
+      CẢM ƠN THẦY VÀ CÁC BẠN\\[0.32cm]
+      ĐÃ LẮNG NGHE!}\\[0.75cm]
+    {\fontsize{12pt}{18pt}\selectfont\color{TextMuted}
+      Hỏi đáp \& Góp ý hoàn thiện}
+  \end{center}
+  \vfill
+\end{frame}
+
+\end{document}

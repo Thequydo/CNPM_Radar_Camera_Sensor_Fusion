@@ -1,0 +1,54 @@
+========================================================================
+HUONG DAN IN 3D & LAP RAP KHUNG 1 KHOI SIEU NHE (~68-88g, CHI VAI CHUC K)
+IPHONE 12 PRO DEO OP LUNG (MAN HINH NGANG) + RADAR HLK-LD2450
+========================================================================
+
+1. DANH SACH FILE TRONG THU MUC NAY (CHI CO DUY NHAT 1 FILE STL!)
+------------------------------------------------------------------------
+- Khung_12Pro_OpLung_1Khoi_LD2450.stl  [DUY NHAT - BAN SIEU TIET KIEM]
+  * Kich thuoc bao: 159.4 x 56.55 x 122.0 mm.
+  * The tich nhua dac: 87.7 cm3 (giam hon 3.4 lan so voi ban cu!).
+  * Khoi luong in thuc te (ke ca Tree Support): chi khoang 68 - 88 g!
+  * Long khay trong: 152.4 x 11.7 mm (vua iPhone 12 Pro deo op chuan).
+
+- Khung_12Pro_OpLung_1Khoi_LD2450.scad
+  File nguon OpenSCAD de tuy chinh neu can.
+
+2. THONG SO IN GIA RE MA VAN CUNG CAP (Cura / Bambu Studio / PrusaSlicer)
+------------------------------------------------------------------------
+- Vat lieu: PLA+ (re nhat, cung) hoac PETG.
+- Chieu cao lop (Layer height): 0.20 mm.
+- So lop vo (Walls / Perimeters): 3 vong (~1.2 mm).
+- Ruot (Infill): 15% - 20% (Gyroid hoac Grid).
+- Support (Gia do): BAT "Tree Support (Slim)" - Touching buildplate.
+  (Do phan de chu H, vach lung mo & khoang sau radar da duoc khoet toi
+  gian, luong support chi ton vai gam va boc rat de).
+
+3. HUONG DAN LAP RAP
+------------------------------------------------------------------------
+Buoc 1 - Lap dai oc tripod (neu gan chan may anh):
+  Nhet dai oc luc giac 1/4"-20 UNC (7/16", day <= 5.8 mm) vao u giua day.
+
+Buoc 2 - Gan Radar HLK-LD2450:
+  - Truot mach PCB (44 x 15 x 1.0 mm, ranh rong 1.6 mm) tu ben TRAI qua ben PHAI vao giua
+    ray duoi & mai tren (mat anten dong 1T2R huong ra TRUOC) cho toi
+    khi dau ben phai chui lot vao sau cot giu mat truoc.
+  - Bo day 4-pin thoat ra ben TRAI; hang chan header 2x5 mat sau nam
+    hoan toan trong khoang trong mo o ben phai.
+  - Buoc 1 day rut qua khe vuong mep trai lung ngam radar de giu day
+    va khoa mach; dan day qua khe vuong tren song lung tru sau roi
+    buoc mach USB-TTL vao 2 khe tren thanh sau de.
+
+Buoc 3 - Dat iPhone 12 Pro deo op lung (Man hinh ngang):
+  - Xoay ngang dien thoai: cum camera sau o goc TREN-TRAI khi nhin man
+    hinh, cong Lightning quay sang PHAI, nut Am luong nam giua ranh
+    ha thap phia duoi.
+  - Neu can ep chat them khi chuc tripod xuong, luon 1 soi day dan
+    nham (Velcro) hoac day thun qua 2 khe doc o 2 tru ben.
+
+4. THONG SO HIEU CHUAN TRONG PHAN MEM (config.json)
+------------------------------------------------------------------------
+- "offset_x_m": 0.0         (tam anten thang hang truc X voi ong kinh 1x)
+- "offset_y_m": 0.013       (mat anten nho truoc mat kinh 1x la 13.0 mm)
+- "camera_hfov_deg": 72.0   (ong kinh 1x Wide o khung hinh ngang 1280x720)
+- Do lech chieu cao Z danh nghia: +37.0 mm phia tren tam ong kinh 1x.

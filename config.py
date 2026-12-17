@@ -131,14 +131,16 @@ DEFAULT_CONFIG = {
     "camera_hfov_deg": 65.0,
     "offset_x_m": DEFAULT_OFFSET_X,
     "offset_y_m": DEFAULT_OFFSET_Y,
+    "yaw_offset_deg": 0.0,
+    "fusion_assoc_mode": "mahalanobis",
 
     # Nhận diện hình ảnh YOLOv8 (Giai đoạn 3)
     "detector_model_path": "models/yolov8n.onnx",
     "detector_conf_threshold": 0.5,
     "detector_iou_threshold": 0.45,
 
-    # Bảo mật và Người dùng (Giai đoạn 7)
-    "auth_pbkdf2_iterations": 100000,
+    # Bảo mật và Người dùng (Giai đoạn 7 - chuẩn OWASP PBKDF2)
+    "auth_pbkdf2_iterations": 600000,
     "max_failed_logins": 5,
     "lockout_duration_sec": 300,
 

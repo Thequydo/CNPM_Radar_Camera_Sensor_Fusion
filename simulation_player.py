@@ -244,3 +244,109 @@ class SimulationPlayer(QThread):
 def math_sin(val: float) -> float:
     import math
     return math.sin(val)
+
+
+class SessionRecorder:
+    """
+    Ghi phiên đo thực tế (Camera MP4 + Radar CSV đồng bộ dấu thời gian t_ms)
+    để làm bằng chứng đa mục tiêu và phát lại trong SimulationPlayer.
+    """
+
+    def __init__(self):
+        self.is_recording: bool = False
+        self.mp4_path: str = ""
+        self.csv_path: str = ""
+        self.fps: float = 30.0
+        self.frame_size = None  # (w, h)
+        self.writer = None
+        self.csv_file = None
+        self.csv_writer = None
+        self.start_t: float = 0.0
+        self.frame_count: int = 0
+        self.radar_rows: int = 0
+
+    def start(self, output_dir: str, frame_shape=None, fps: float = 30.0):
+        """Khởi tạo phiên ghi MP4 + CSV vào thư mục output_dir."""
+        if self.is_recording:
+            self.stop()
+
+        os.makedirs(output_dir, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        self.mp4_path = os.path.join(output_dir, f"rec_{stamp}.mp4")
+        self.csv_path = os.path.join(output_dir, f"rec_{stamp}.csv")
+        self.fps = max(5.0, float(fps or 30.0))
+        self.frame_count = 0
+        self.radar_rows = 0
+        self.start_t = time.monotonic()
+
+        self.csv_file = open(self.csv_path, mode="w", encoding="utf-8", newline="")
+        self.csv_writer = csv.writer(self.csv_file)
+        self.csv_writer.writerow(["t_ms", "id", "x_m", "y_m", "speed_kmh"])
+
+        self.frame_size = None
+        self.writer = None
+        if frame_shape is not None and len(frame_shape) >= 2:
+            h, w = int(frame_shape[0]), int(frame_shape[1])
+            if w > 0 and h > 0:
+                self._open_writer(w, h)
+
+        self.is_recording = True
+        return self.mp4_path, self.csv_path
+
+    def _open_writer(self, w: int, h: int) -> None:
+        self.frame_size = (int(w), int(h))
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        self.writer = cv2.VideoWriter(self.mp4_path, fourcc, self.fps, self.frame_size)
+
+    def write_frame(self, frame: np.ndarray) -> None:
+        if not self.is_recording or frame is None or frame.size == 0:
+            return
+        fh, fw = frame.shape[:2]
+        if self.writer is None:
+            self._open_writer(fw, fh)
+        if (fw, fh) != self.frame_size:
+            frame = cv2.resize(frame, self.frame_size)
+        if self.writer is not None and self.writer.isOpened():
+            self.writer.write(frame)
+            self.frame_count += 1
+
+    def write_radar_targets(self, targets: List[RadarTarget]) -> None:
+        if not self.is_recording or self.csv_writer is None:
+            return
+        t_ms = int(round((time.monotonic() - self.start_t) * 1000.0))
+        for t in targets:
+            if not getattr(t, "valid", True):
+                continue
+            tid = int(getattr(t, "target_id", getattr(t, "id", 1)))
+            xm = float(getattr(t, "x_m", getattr(t, "x", 0.0)))
+            ym = float(getattr(t, "y_m", getattr(t, "y", 0.0)))
+            spd = float(getattr(t, "speed_kmh", 0.0))
+            self.csv_writer.writerow([t_ms, tid, f"{xm:.3f}", f"{ym:.3f}", f"{spd:.1f}"])
+            self.radar_rows += 1
+        if self.csv_file is not None:
+            self.csv_file.flush()
+
+    def stop(self) -> dict:
+        was_recording = self.is_recording
+        self.is_recording = False
+        if self.writer is not None:
+            try:
+                self.writer.release()
+            except Exception:
+                pass
+            self.writer = None
+        if self.csv_file is not None:
+            try:
+                self.csv_file.flush()
+                self.csv_file.close()
+            except Exception:
+                pass
+            self.csv_file = None
+            self.csv_writer = None
+        return {
+            "recorded": was_recording,
+            "mp4": self.mp4_path,
+            "csv": self.csv_path,
+            "frames": self.frame_count,
+            "radar_rows": self.radar_rows,
+        }

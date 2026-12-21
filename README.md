@@ -1,4 +1,4 @@
-<img width="1030" height="614" alt="image" src="https://github.com/user-attachments/assets/50560ee2-f47e-419f-bd51-37fbe52efeaa" /><img width="1030" height="614" alt="image" src="https://github.com/user-attachments/assets/b56e62e2-6257-4c6d-8d8f-32dea56d7c95" /># HỆ THỐNG GIÁM SÁT GIAO THÔNG VÀ CẢNH BÁO VA CHẠM THỜI GIAN THỰC (RADAR & CAMERA FUSION)
+</># HỆ THỐNG CẢNH BÁO VA CHẠM THỜI GIAN THỰC (RADAR & CAMERA FUSION)
 > **Dự án Môn học:** Công nghệ Phần mềm (CNPM) — Nhóm 5 (Lớp 23KTMT1)  
 > **Chuyên ngành:** Kỹ thuật Máy tính – Khoa Điện tử & Trí tuệ nhân tạo – Trường Đại học Bách Khoa, Đại học Đà Nẵng  
 > **Tuân thủ chuẩn đặc tả:** IEEE 830-1998 SRS (Software Requirements Specification) & UML 2.5

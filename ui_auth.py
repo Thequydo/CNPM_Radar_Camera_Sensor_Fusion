@@ -764,8 +764,6 @@ class AuthPagesMixin:
             self.check_calib_overlay.setVisible(is_admin)
             if not is_admin:
                 self.check_calib_overlay.setChecked(False)
-        if hasattr(self, 'check_ai_assoc'):
-            self.check_ai_assoc.setVisible(is_admin)
         if hasattr(self, 'fusion_mode_badge'):
             self.fusion_mode_badge.setVisible(is_admin)
             if is_admin and hasattr(self, '_refresh_fusion_mode_badge'):

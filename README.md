@@ -1,6 +1,6 @@
-# HỆ THỐNG GIÁM SÁT GIAO THÔNG VÀ CẢNH BÁO VA CHẠM THỜI GIAN THỰC (RADAR & CAMERA FUSION)
+<img width="1030" height="614" alt="image" src="https://github.com/user-attachments/assets/50560ee2-f47e-419f-bd51-37fbe52efeaa" /><img width="1030" height="614" alt="image" src="https://github.com/user-attachments/assets/b56e62e2-6257-4c6d-8d8f-32dea56d7c95" /># HỆ THỐNG GIÁM SÁT GIAO THÔNG VÀ CẢNH BÁO VA CHẠM THỜI GIAN THỰC (RADAR & CAMERA FUSION)
 > **Dự án Môn học:** Công nghệ Phần mềm (CNPM) — Nhóm 5 (Lớp 23KTMT1)  
-> **Chuyên ngành:** Kỹ thuật Máy tính – Khoa Điện tử & AI – Trường Đại học Bách Khoa, Đại học Đà Nẵng  
+> **Chuyên ngành:** Kỹ thuật Máy tính – Khoa Điện tử & Trí tuệ nhân tạo – Trường Đại học Bách Khoa, Đại học Đà Nẵng  
 > **Tuân thủ chuẩn đặc tả:** IEEE 830-1998 SRS (Software Requirements Specification) & UML 2.5
 
 ---
@@ -9,35 +9,9 @@
 Hệ thống là phần mềm desktop đa luồng tích hợp cảm biến radar sóng milimet 24 GHz (**Hi-Link HLK-LD2450**) và **Camera HD (YOLOv8n ONNX)** nhằm phát hiện, bám vết, ước lượng cự ly – vận tốc – thời gian tới va chạm (**TTC**) và cảnh báo nguy cơ va chạm theo thời gian thực.
 
 ### Kiến trúc 5 tầng:
-```
-+-------------------------------------------------------------------------------------+
-|                       TẦNG 5: GIAO DIỆN HMI CÔNG NGHIỆP (PyQt6)                     |
-|  Giám sát trực tiếp (Camera + Radar 2D) | Nhật ký sự cố | Thiết bị | Mô phỏng | Cấu hình |
-+-------------------------------------------------------------------------------------+
-                                           ^
-+-------------------------------------------------------------------------------------+
-|                      TẦNG 4: LƯU TRỮ & ĐỒNG BỘ (DBProxy + AsyncLogWorker)           |
-|      MySQL/MariaDB chính + SQLite cục bộ dự phòng (đồng bộ 2 chiều) + Xuất Excel/CSV |
-+-------------------------------------------------------------------------------------+
-                                           ^
-+-------------------------------------------------------------------------------------+
-|                    TẦNG 3: XỬ LÝ, HỢP NHẤT & CẢNH BÁO                               |
-|  YOLOv8n ONNX | RadarPipeline (Kalman 2D + Deadband 14 cm) | Mahalanobis + Hungarian |
-|  AlertStateMachine (3 mức: SAFE / WARN / DANGER + Hysteresis) | SoundWorker (WAV)   |
-+-------------------------------------------------------------------------------------+
-                                           ^
-+-------------------------------------------------------------------------------------+
-|                    TẦNG 2: THU NHẬN ĐA LUỒNG (QThread)                              |
-|        RadarWorker (UART 256.000 bps, 10 Hz) | CameraWorker | SimulationPlayer      |
-+-------------------------------------------------------------------------------------+
-                                           ^
-+-------------------------------------------------------------------------------------+
-|                         TẦNG 1: PHẦN CỨNG CẢM BIẾN                                  |
-|              Radar HLK-LD2450 + USB–TTL (COM5) | Camera USB / Iriun Webcam          |
-+-------------------------------------------------------------------------------------+
-```
+<img width="1030" height="614" alt="image" src="https://github.com/user-attachments/assets/9c44b4f7-3124-4251-86b0-ec1ac965c307" />
 
----
+
 
 ## 2. YÊU CẦU MÔI TRƯỜNG & CÀI ĐẶT
 

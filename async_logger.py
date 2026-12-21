@@ -33,9 +33,11 @@ class AsyncLogWorker(QObject):
         self._thread = threading.Thread(target=self._worker_loop, daemon=True, name="AsyncLogWorkerThread")
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, timeout_sec: float = 2.0) -> None:
         self.running = False
         self.queue.put(None)
+        if hasattr(self, "_thread") and self._thread.is_alive():
+            self._thread.join(timeout=timeout_sec)
 
     def queue_snapshot_capture(
         self,
@@ -69,13 +71,16 @@ class AsyncLogWorker(QObject):
         self.queue.put(task)
 
     def _worker_loop(self) -> None:
-        while self.running:
+        while self.running or not self.queue.empty():
             try:
                 task = self.queue.get(timeout=0.2)
             except queue.Empty:
+                if not self.running:
+                    break
                 continue
 
             if task is None:
+                self.queue.task_done()
                 break
 
             try:
@@ -114,13 +119,19 @@ class AsyncLogWorker(QObject):
 
         # Vẽ dải thông tin OSD sắc nét lên ảnh hiện trường
         h, w = frame.shape[:2]
+        sev = str(info.get("severity", ""))
+        is_warn_only = ("cảnh báo" in sev.lower() or "vàng" in sev.lower() or "warn" in sev.lower()) and (
+            "nguy cơ" not in sev.lower() and "báo động" not in sev.lower() and "danger" not in sev.lower()
+        )
+        bar_color = (18, 156, 243) if is_warn_only else (60, 76, 231)  # BGR: Cam cho WARN, Đỏ cho DANGER
+        txt_color = (18, 156, 243) if is_warn_only else (60, 76, 231)
         cv2.rectangle(frame, (0, 0), (w, 54), (22, 26, 31), -1)
-        cv2.rectangle(frame, (0, 52), (w, 54), (231, 76, 60), -1)
+        cv2.rectangle(frame, (0, 52), (w, 54), bar_color, -1)
 
-        osd_title = f"NGUY CO VA CHAM - {now_str}"
+        osd_title = f"{'CANH BAO VAT CAN' if is_warn_only else 'NGUY CO VA CHAM'} - {now_str}"
         osd_metrics = f"Cu ly: {dist:.2f}m | Toc do: {speed_osd} | TTC: {ttc_txt}"
 
-        cv2.putText(frame, osd_title, (16, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (231, 76, 60), 2)
+        cv2.putText(frame, osd_title, (16, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, txt_color, 2)
         cv2.putText(frame, osd_metrics, (16, 44), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
 
         os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)

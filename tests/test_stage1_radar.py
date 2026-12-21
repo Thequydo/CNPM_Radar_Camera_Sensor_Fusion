@@ -433,7 +433,7 @@ def test_auto_background_learns_static_clutter_without_button(tmp_path):
     """Kiểm tra BackgroundModel tự học điểm tĩnh đứng yên >= 8s mà vẫn giữ mục tiêu di chuyển"""
     bg_path = str(tmp_path / "auto_bg.json")
     bg = BackgroundModel(storage_path=bg_path)
-    pipe = RadarPipeline(background_model=bg)
+    pipe = RadarPipeline(cfg={"auto_background_enabled": True}, background_model=bg)
 
     # 85 khung (~8.5s): 1 vật tĩnh ở (1.0, 2.5) đứng yên và 1 người đang tiến lại gần
     for i in range(85):
@@ -453,7 +453,7 @@ def test_auto_background_expires_when_vehicle_moves(tmp_path):
     """Khi xe bắt đầu di chuyển (vật tĩnh cũ biến mất > 4s hoặc có ego-motion), điểm nền tự học phải tự xóa."""
     bg_path = str(tmp_path / "auto_bg_moving.json")
     bg = BackgroundModel(storage_path=bg_path)
-    pipe = RadarPipeline(background_model=bg)
+    pipe = RadarPipeline(cfg={"auto_background_enabled": True}, background_model=bg)
 
     # Xe dừng đèn đỏ 8.5s -> tự học vật tĩnh phía trước (0.5, 3.0)
     for i in range(85):

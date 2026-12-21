@@ -27,6 +27,11 @@ traffic_radar_system.db.bak
 # Captures / temporary outputs
 captures/
 .user_uploaded/
+Docs/Cuoiky/.nexar_work/
+Docs/Cuoiky/.tad_work/
+Docs/Cuoiky/Video_Radar_That/
+Docs/Cuoiky/Minh_Chung_CNPM.zip
+Docs/Cuoiky/Minh_Chung_CNPM/
 
 # Environments & IDEs
 .env

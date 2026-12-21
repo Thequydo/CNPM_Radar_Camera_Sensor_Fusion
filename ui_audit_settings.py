@@ -173,8 +173,9 @@ class AuditSettingsMixin:
             inc_dict.get("user_id", None),
             u_name_display,
         )
-        if hasattr(self, "audit_records"):
-            self.audit_records.insert(0, rec_row)
+        if not isinstance(getattr(self, "audit_records", None), list):
+            self.audit_records = list(getattr(self, "audit_records", []) or [])
+        self.audit_records.insert(0, rec_row)
 
         a_id = QTableWidgetItem(f"#{inc_dict.get('id', '')}")
         a_id.setToolTip(f"Mã sự cố: #{inc_dict.get('id', '')}")
@@ -215,6 +216,25 @@ class AuditSettingsMixin:
         if self.audit_table.rowCount() > 100:
             self.audit_table.removeRow(100)
 
+    def _reset_audit_filters(self):
+        if hasattr(self, "combo_user_filter"):
+            self.combo_user_filter.blockSignals(True)
+            self.combo_user_filter.setCurrentIndex(0)
+            self.combo_user_filter.blockSignals(False)
+        if hasattr(self, "combo_filter_sev"):
+            self.combo_filter_sev.blockSignals(True)
+            self.combo_filter_sev.setCurrentIndex(0)
+            self.combo_filter_sev.blockSignals(False)
+        if hasattr(self, "check_filter_date"):
+            self.check_filter_date.blockSignals(True)
+            self.check_filter_date.setChecked(False)
+            self.check_filter_date.blockSignals(False)
+        if hasattr(self, "txt_search"):
+            self.txt_search.blockSignals(True)
+            self.txt_search.clear()
+            self.txt_search.blockSignals(False)
+        self._refresh_incident_table()
+
     def _refresh_incident_table(self):
         raw_filter = self.combo_filter_sev.currentText() if hasattr(self, 'combo_filter_sev') else "Tất cả"
         if "Nguy cơ" in raw_filter or "ĐỎ" in raw_filter:
@@ -254,8 +274,14 @@ class AuditSettingsMixin:
             print("Lỗi đọc incidents:", e)
             return
 
+        records = list(records or [])
         self.audit_table.setRowCount(len(records))
         self.audit_records = records
+        if not records and hasattr(self, "lbl_preview_img"):
+            self.lbl_preview_img.clear()
+            self.lbl_preview_img.setText("Không có sự cố phù hợp bộ lọc.")
+            if hasattr(self, "btn_open_full_img"):
+                self.btn_open_full_img.setEnabled(False)
         for row, r in enumerate(records):
             rec_id = r[0]
             s_time = r[1]
@@ -374,7 +400,15 @@ class AuditSettingsMixin:
         if not save_path:
             return
 
-        sev_filter = self.combo_filter_sev.currentText()
+        raw_filter = self.combo_filter_sev.currentText() if hasattr(self, 'combo_filter_sev') else "Tất cả"
+        if "Nguy cơ" in raw_filter or "ĐỎ" in raw_filter:
+            sev_filter = "ĐỎ"
+        elif "cảnh báo" in raw_filter or "VÀNG" in raw_filter:
+            sev_filter = "VÀNG"
+        else:
+            sev_filter = "TẤT CẢ"
+
+        search_txt = self.txt_search.text().strip() if hasattr(self, 'txt_search') else ""
         date_filter = ""
         if hasattr(self, 'check_filter_date') and self.check_filter_date.isChecked():
             date_filter = self.date_filter_edit.date().toString("yyyy-MM-dd")
@@ -391,7 +425,7 @@ class AuditSettingsMixin:
 
         count = database.export_incidents(
             save_path, severity_filter=sev_filter, date_filter=date_filter,
-            user_id=user_id_filter, username=username_filter
+            user_id=user_id_filter, username=username_filter, search_text=search_txt
         )
         show_info_dialog(self, "Xuất Báo Cáo Thành Công", f"Đã xuất thành công {count} bản ghi sự cố vào tệp:<br><b>{save_path}</b>")
 

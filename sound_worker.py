@@ -7,9 +7,13 @@ sound_worker.py: Chạy trên luồng nền (Daemon Thread), không chặn giao 
 - Hỗ trợ công tắc tắt tiếng (Mute) tức thời.
 """
 
+import io
+import math
+import struct
 import sys
 import time
 import threading
+import wave
 
 try:
     import winsound
@@ -20,6 +24,30 @@ except ImportError:
 from alert_engine import AlertSeverity
 
 
+def build_beep_wav_bytes(freq: int = 1600, duration_ms: int = 150, sample_rate: int = 44100, volume: float = 0.85) -> bytes:
+    """Sinh âm bíp PCM WAV trong bộ nhớ để phát ổn định qua loa Windows (kể cả khi winsound.Beep bị tắt)."""
+    n_samples = max(1, int(sample_rate * max(10, int(duration_ms)) / 1000.0))
+    fade = max(1, int(sample_rate * 0.008))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        frames = bytearray()
+        two_pi_f = 2.0 * math.pi * float(freq) / float(sample_rate)
+        amp = 32767.0 * max(0.05, min(1.0, float(volume)))
+        for i in range(n_samples):
+            env = 1.0
+            if i < fade:
+                env = i / fade
+            elif i > n_samples - fade:
+                env = (n_samples - i) / fade
+            val = int(amp * env * math.sin(two_pi_f * i))
+            frames.extend(struct.pack("<h", val))
+        wf.writeframes(bytes(frames))
+    return buf.getvalue()
+
+
 class SoundWorker:
     """Luồng phát âm thanh cảnh báo độc lập không chặn giao diện"""
 
@@ -28,6 +56,7 @@ class SoundWorker:
         self._current_severity = AlertSeverity.SAFE
         self._running = True
         self._lock = threading.Lock()
+        self._wav_cache = {}
 
         self._thread = threading.Thread(target=self._worker_loop, daemon=True, name="SoundWorkerThread")
         self._thread.start()
@@ -78,6 +107,16 @@ class SoundWorker:
 
     def _play_beep(self, freq: int, duration_ms: int) -> None:
         if HAS_WINSOUND:
+            key = (int(freq), int(duration_ms))
+            wav_bytes = self._wav_cache.get(key)
+            if wav_bytes is None:
+                wav_bytes = build_beep_wav_bytes(freq=key[0], duration_ms=key[1])
+                self._wav_cache[key] = wav_bytes
+            try:
+                winsound.PlaySound(wav_bytes, winsound.SND_MEMORY)
+                return
+            except Exception:
+                pass
             try:
                 winsound.Beep(freq, duration_ms)
                 return
@@ -85,7 +124,8 @@ class SoundWorker:
                 pass
 
         try:
-            sys.stdout.write('\a')
-            sys.stdout.flush()
+            if sys.stdout is not None:
+                sys.stdout.write('\a')
+                sys.stdout.flush()
         except Exception:
             pass

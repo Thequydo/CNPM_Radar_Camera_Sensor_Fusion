@@ -132,7 +132,6 @@ DEFAULT_CONFIG = {
     "offset_x_m": DEFAULT_OFFSET_X,
     "offset_y_m": DEFAULT_OFFSET_Y,
     "yaw_offset_deg": 0.0,
-    "fusion_assoc_mode": "mahalanobis",
 
     # Nhận diện hình ảnh YOLOv8 (Giai đoạn 3)
     "detector_model_path": "models/yolov8n.onnx",

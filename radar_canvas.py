@@ -7,12 +7,13 @@ Chính xác, tin cậy, không hiệu ứng trang trí thừa.
 
 import math
 from PyQt6.QtWidgets import QWidget, QSizePolicy
-from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPolygonF
-from PyQt6.QtCore import Qt, QPointF, pyqtSignal, QRectF
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QFontMetrics, QPolygonF
+from PyQt6.QtCore import Qt, QPointF, pyqtSignal, QRect, QRectF
 from config import (
     RADAR_MAX_RANGE_M, DANGER_DISTANCE_M, WARN_DISTANCE_M,
     DANGER_TTC_SEC, WARN_TTC_SEC, format_speed_status, format_operator_speed, config_manager
 )
+from alert_engine import AlertSeverity, SEVERITY_LEVELS
 
 class RadarCanvas(QWidget):
     """Bản đồ Quét Radar 2D chuẩn HMI Kỹ thuật Công nghiệp"""
@@ -26,10 +27,117 @@ class RadarCanvas(QWidget):
         self.selected_target_id = None
         self.invert_x = True  # Đảo chiều X để đồng bộ với góc nhìn Camera
         self.is_monitoring = False
+        self.simulation_mode = False
+        self.calibrated_replay = False
+        self._sim_hold_range = None
+        self._sim_hold_frames = 0
+        self._held_alert_state = None
+        self._held_primary_id = None
         self.setMouseTracking(True)
+
+    def set_primary_alert(self, alert_state, primary_target_id):
+        """Đồng bộ trạng thái cảnh báo đang giữ (hysteresis) từ AlertStateMachine cho mục tiêu chính."""
+        if (self._held_alert_state, self._held_primary_id) != (alert_state, primary_target_id):
+            self._held_alert_state = alert_state
+            self._held_primary_id = primary_target_id
+            self.update()
+
+    def set_simulation_mode(self, sim: bool, calibrated: bool = False):
+        """Mở rộng thang đo khi mô phỏng và giữ trục của dữ liệu đã hiệu chuẩn."""
+        new_mode = bool(sim)
+        new_calibrated = new_mode and bool(calibrated)
+        if (self.simulation_mode, self.calibrated_replay) != (new_mode, new_calibrated):
+            self.simulation_mode = new_mode
+            self.calibrated_replay = new_calibrated
+            self._sim_hold_range = None
+            self._sim_hold_frames = 0
+            self.update()
+
+    @staticmethod
+    def _cluster_dense_targets(targets, max_display: int = 12, cluster_radius_m: float = 3.0, selected_id=None):
+        """Gom cụm điểm radar dày đặc (nuScenes) theo bán kính không gian để bản đồ sạch, giữ nguyên mục tiêu ưu tiên."""
+        if len(targets) <= max_display:
+            return list(targets)
+        ordered = sorted(
+            targets,
+            key=lambda t: (0 if t.target_id == selected_id else 1, float(t.distance_m)),
+        )
+        kept = []
+        for t in ordered:
+            if t.target_id == selected_id or all(
+                math.hypot(t.x_m - k.x_m, t.y_m - k.y_m) >= cluster_radius_m for k in kept
+            ):
+                kept.append(t)
+            if len(kept) >= max_display:
+                break
+        return kept
+
+    @staticmethod
+    def _compute_display_range_and_step(targets, simulation_mode: bool = False):
+        """Tính thang đo radar (m) và bước vòng cự ly (m) phù hợp cho cả Live 6m và Mô phỏng tầm xa."""
+        valid_targets = [t for t in targets if getattr(t, "valid", False)]
+        max_dist = max((t.distance_m for t in valid_targets), default=0.0)
+        if not simulation_mode or max_dist <= RADAR_MAX_RANGE_M:
+            display_range = 4.0 if (valid_targets and max_dist <= 3.2) else RADAR_MAX_RANGE_M
+            return display_range, 1
+
+        # Trong mô phỏng tầm xa (nuScenes), ưu tiên gom cụm mục tiêu ADAS trong <= 80 m
+        # để xe ở gần (5-30 m) không bị thu nhỏ quá mức bởi 1 điểm nhiễu ở 200+ m.
+        near_dists = [t.distance_m for t in valid_targets if t.distance_m <= 80.0]
+        ref_dist = max(near_dists) if near_dists else max_dist
+        steps = (15.0, 30.0, 50.0, 80.0, 120.0, 160.0, 220.0, 280.0)
+        display_range = next((s for s in steps if ref_dist <= s), math.ceil(ref_dist / 50.0) * 50.0)
+
+        if display_range <= 20.0:
+            ring_step = 5
+        elif display_range <= 60.0:
+            ring_step = 10
+        elif display_range <= 120.0:
+            ring_step = 20
+        else:
+            ring_step = 50
+        return display_range, ring_step
+
+    @staticmethod
+    def _ring_step_for_range(display_range: float) -> int:
+        if display_range <= 10.0:
+            return 1
+        if display_range <= 20.0:
+            return 5
+        if display_range <= 60.0:
+            return 10
+        if display_range <= 120.0:
+            return 20
+        return 50
+
+    def _get_stabilized_range_and_step(self, targets, advance_hold: bool = False):
+        """Giữ thang đo mô phỏng ổn định trong vài giây trước khi thu nhỏ để tránh nhảy vòng cự ly liên tục."""
+        raw_range, raw_step = self._compute_display_range_and_step(targets, self.simulation_mode)
+        if not self.simulation_mode:
+            self._sim_hold_range = None
+            self._sim_hold_frames = 0
+            return raw_range, raw_step
+
+        if self._sim_hold_range is None or raw_range >= self._sim_hold_range:
+            self._sim_hold_range = raw_range
+            self._sim_hold_frames = 0
+        elif advance_hold:
+            # Nếu không còn mục tiêu nào cần thang cũ, đợi ~45 nhịp (~1.5s) mới thu nhỏ dần
+            self._sim_hold_frames += 1
+            if self._sim_hold_frames >= 45:
+                self._sim_hold_range = raw_range
+                self._sim_hold_frames = 0
+
+        eff_range = self._sim_hold_range
+        return eff_range, self._ring_step_for_range(eff_range)
 
     def set_monitoring(self, active: bool):
         """Cập nhật trạng thái đang giám sát hay đã dừng"""
+        if not active:
+            self._sim_hold_range = None
+            self._sim_hold_frames = 0
+            self._held_alert_state = None
+            self._held_primary_id = None
         if self.is_monitoring != active:
             self.is_monitoring = active
             self.update()
@@ -59,16 +167,14 @@ class RadarCanvas(QWidget):
         origin_y = h - 40.0
         max_r_px = origin_y - 28.0
 
-        valid_targets = [t for t in self.targets if t.valid]
-        max_dist = max([t.distance_m for t in valid_targets], default=0.0)
-        display_max_range = 4.0 if (valid_targets and max_dist <= 3.2) else RADAR_MAX_RANGE_M
+        display_max_range, _ = self._get_stabilized_range_and_step(self.targets, advance_hold=False)
         scale = max_r_px / display_max_range
 
         found = None
         for t in self.targets:
-            if not t.valid:
+            if not t.valid or t.distance_m > display_max_range:
                 continue
-            eff_x = -t.x_m if self.invert_x else t.x_m
+            eff_x = -t.x_m if (self.invert_x and not self.calibrated_replay) else t.x_m
             px = origin_x + (eff_x * scale)
             py = origin_y - (t.y_m * scale)
             
@@ -100,10 +206,8 @@ class RadarCanvas(QWidget):
         origin_y = h - 40.0
         max_r_px = origin_y - 28.0
 
-        # Tự thu phóng (Auto-range) khi tất cả mục tiêu ở gần (< 3.2m -> thu phóng 4m để vùng gần dễ nhìn)
-        valid_targets = [t for t in self.targets if t.valid]
-        max_dist = max([t.distance_m for t in valid_targets], default=0.0)
-        display_max_range = 4.0 if (valid_targets and max_dist <= 3.2) else RADAR_MAX_RANGE_M
+        # Tự thu phóng (Auto-range): Live giữ chuẩn 4m/6m; Mô phỏng tầm xa giữ ổn định có trễ thu nhỏ
+        display_max_range, ring_step = self._get_stabilized_range_and_step(self.targets, advance_hold=True)
         scale = max_r_px / display_max_range
 
         # 2. Vùng quạt quét FOV 120 độ (-60 đến +60 độ), nền #161A1F
@@ -158,12 +262,21 @@ class RadarCanvas(QWidget):
         painter.setPen(QColor(241, 245, 249))
         painter.drawText(36, 62, f"An toàn (≥ {warn_d:.1f}m)")
 
+        if display_max_range > RADAR_MAX_RANGE_M:
+            badge_w = 138
+            badge_x = max(12, w - badge_w - 12)
+            painter.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
+            painter.setBrush(QColor(0x16, 0x1A, 0x1F, 220))
+            painter.drawRoundedRect(badge_x, 12, badge_w, 26, 4, 4)
+            painter.setPen(QColor(148, 163, 184))
+            painter.drawText(badge_x + 10, 29, f"Thang đo: {int(display_max_range)} m (Auto)")
+
         # 4. Các cung tròn cự ly kỹ thuật (nét liền mảnh #2A313A)
         font_metrics = QFont("Segoe UI", 9)
         painter.setFont(font_metrics)
 
         pen_ring = QPen(QColor(0x2A, 0x31, 0x3A), 1, Qt.PenStyle.SolidLine)
-        for m in range(1, int(display_max_range) + 1):
+        for m in range(ring_step, int(display_max_range) + 1, ring_step):
             r_px = m * scale
             painter.setPen(pen_ring)
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -209,11 +322,44 @@ class RadarCanvas(QWidget):
         painter.drawText(int(origin_x - 18), int(origin_y + 20), "Radar")
 
         # 7. Vẽ các mục tiêu quan trắc thực tế (Không dùng glow, không dùng neon)
+        in_range_targets = []
         for t in self.targets:
-            if not t.valid:
+            if not t.valid or t.y_m < 0.0 or t.distance_m > display_max_range:
                 continue
+            eff_x = -t.x_m if (self.invert_x and not self.calibrated_replay) else t.x_m
+            ang_deg = abs(math.degrees(math.atan2(eff_x, max(t.y_m, 1e-6))))
+            if ang_deg <= 62.0:
+                in_range_targets.append(t)
 
-            eff_x = -t.x_m if self.invert_x else t.x_m
+        # Khi mô phỏng điểm dày (nuScenes), gom cụm theo không gian để tránh nhiễu 50+ chấm trùng lặp
+        if self.simulation_mode and not self.calibrated_replay and len(in_range_targets) > 10:
+            in_range_targets = self._cluster_dense_targets(
+                in_range_targets,
+                max_display=12,
+                cluster_radius_m=3.5 if display_max_range >= 30.0 else 2.0,
+                selected_id=self.selected_target_id,
+            )
+
+        # Vùng cấm đè chữ (bảng chú giải, badge thang đo, biểu tượng Radar ở gốc)
+        occupied_rects = [
+            QRect(8, 8, 175, 74),
+            QRect(int(origin_x - 45), int(origin_y - 18), 90, 44),
+        ]
+        if display_max_range > RADAR_MAX_RANGE_M:
+            occupied_rects.append(QRect(max(8, w - 154), 8, 146, 34))
+
+        # Sắp xếp ưu tiên vẽ nhãn: mục tiêu chọn -> gần nhất
+        draw_order = sorted(
+            in_range_targets,
+            key=lambda item: (0 if item.target_id == self.selected_target_id else 1, float(item.distance_m)),
+        )
+        label_font = QFont("Segoe UI", 9)
+        fm = QFontMetrics(label_font)
+        max_labels = 3 if self.simulation_mode else len(draw_order)
+        labels_drawn = 0
+
+        for t in draw_order:
+            eff_x = -t.x_m if (self.invert_x and not self.calibrated_replay) else t.x_m
             tx_px = origin_x + (eff_x * scale)
             ty_px = origin_y - (t.y_m * scale)
 
@@ -221,12 +367,29 @@ class RadarCanvas(QWidget):
             closing_v = getattr(t, 'closing_speed_mps', None)
             eff_closing = closing_v if closing_v is not None else (-t.speed_kmh / 3.6)
             is_closing = eff_closing > min_closing
-            is_ttc_danger = (t.ttc_sec is not None and t.ttc_sec < danger_ttc)
+            is_in_lane = abs(float(t.x_m)) <= 1.8 if t.distance_m >= danger_d else True
+            is_ttc_danger = (t.ttc_sec is not None and 0.0 < t.ttc_sec < danger_ttc and is_in_lane)
             is_dist_danger = (t.distance_m < danger_d and is_closing)
 
             if is_closing and (is_ttc_danger or is_dist_danger):
+                raw_sev = AlertSeverity.DANGER
+            elif t.distance_m < warn_d or (t.ttc_sec is not None and 0.0 < t.ttc_sec < warn_ttc and is_closing and is_in_lane):
+                raw_sev = AlertSeverity.WARN
+            else:
+                raw_sev = AlertSeverity.SAFE
+
+            if (
+                self._held_primary_id is not None
+                and t.target_id == self._held_primary_id
+                and self._held_alert_state in SEVERITY_LEVELS
+                and getattr(t, "in_ego_path", True)
+                and SEVERITY_LEVELS[self._held_alert_state] > SEVERITY_LEVELS[raw_sev]
+            ):
+                raw_sev = self._held_alert_state
+
+            if raw_sev == AlertSeverity.DANGER:
                 core_color = QColor(231, 76, 60)   # #E74C3C - Nguy cơ va chạm
-            elif t.distance_m < warn_d or (t.ttc_sec is not None and t.ttc_sec < warn_ttc):
+            elif raw_sev == AlertSeverity.WARN:
                 core_color = QColor(243, 156, 18)  # #F39C12 - Vùng cảnh báo vàng
             else:
                 core_color = QColor(46, 204, 113)  # #2ECC71 - An toàn
@@ -244,7 +407,7 @@ class RadarCanvas(QWidget):
 
             # Véc-tơ vận tốc (đường thẳng chỉ hướng di chuyển khi thực sự chuyển động)
             if abs(eff_closing) >= min_closing or abs(t.speed_kmh) >= 0.5:
-                vel_len = min(36, max(10, int(abs(t.speed_kmh) * 1.4)))
+                vel_len = min(32, max(10, int(abs(t.speed_kmh) * 1.2)))
                 angle_to_origin = math.atan2(origin_y - ty_px, origin_x - tx_px)
                 if t.speed_kmh > 0:
                     angle_to_origin += math.pi
@@ -255,20 +418,40 @@ class RadarCanvas(QWidget):
                 painter.setPen(QPen(core_color, 1.5))
                 painter.drawLine(QPointF(tx_px, ty_px), QPointF(arrow_end_x, arrow_end_y))
 
-            # Nhãn thông số bên cạnh mục tiêu (Font Segoe UI 9pt, hiển thị đúng văn bản tốc độ không âm)
-            painter.setPen(QColor(241, 245, 249))
-            painter.setFont(QFont("Segoe UI", 9))
-            speed_txt = format_operator_speed(t.speed_kmh, closing_v)
-            dist_txt = f"{t.distance_m:.1f} m"
-            lbl_full = f"Đối tượng {t.target_id}: {dist_txt}" if speed_txt == "Đứng yên" else f"Đối tượng {t.target_id}: {dist_txt} ({speed_txt})"
-            # Tránh đè nhãn lên biểu tượng Radar ở tâm đáy (origin_x, origin_y)
-            if abs(tx_px - origin_x) < 45 and (origin_y - ty_px) < 35:
-                lbl_x = int(tx_px + 14)
-                lbl_y = int(ty_px - 14)
-            else:
-                lbl_x = int(tx_px + 8)
-                lbl_y = int(ty_px - 4)
-            painter.drawText(lbl_x, lbl_y, lbl_full)
+            # Nhãn thông số có kiểm tra va chạm 2D để tuyệt đối không đè chữ lên nhau
+            if labels_drawn < max_labels or t.target_id == self.selected_target_id:
+                speed_txt = format_operator_speed(t.speed_kmh, closing_v)
+                dist_txt = f"{t.distance_m:.1f} m"
+                if self.simulation_mode and display_max_range > RADAR_MAX_RANGE_M:
+                    lbl_full = f"#{t.target_id}: {dist_txt}" if speed_txt == "Đứng yên" else f"#{t.target_id}: {dist_txt} ({speed_txt})"
+                else:
+                    lbl_full = f"Đối tượng {t.target_id}: {dist_txt}" if speed_txt == "Đứng yên" else f"Đối tượng {t.target_id}: {dist_txt} ({speed_txt})"
+
+                tw = fm.horizontalAdvance(lbl_full) + 8
+                th = fm.height() + 2
+                candidates = [
+                    (int(tx_px + 9), int(ty_px - 4)),
+                    (int(tx_px + 9), int(ty_px + th)),
+                    (int(tx_px - tw - 6), int(ty_px - 4)),
+                    (int(tx_px - tw - 6), int(ty_px + th)),
+                    (int(tx_px + 9), int(ty_px - th - 6)),
+                ]
+                chosen_pos = None
+                for cx, cy in candidates:
+                    crect = QRect(cx - 2, cy - fm.ascent() - 1, tw + 4, th + 2)
+                    if crect.left() < 6 or crect.right() > w - 6 or crect.top() < 6 or crect.bottom() > h - 6:
+                        continue
+                    if not any(crect.intersects(r) for r in occupied_rects):
+                        chosen_pos = (cx, cy, crect)
+                        break
+
+                if chosen_pos is not None:
+                    cx, cy, crect = chosen_pos
+                    painter.setPen(QColor(241, 245, 249))
+                    painter.setFont(label_font)
+                    painter.drawText(cx, cy, lbl_full)
+                    occupied_rects.append(crect)
+                    labels_drawn += 1
 
         # 7. Lớp phủ mờ khi chưa kích hoạt giám sát
         if not getattr(self, "is_monitoring", False):

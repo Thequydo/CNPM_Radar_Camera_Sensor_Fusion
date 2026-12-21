@@ -20,10 +20,7 @@ from fusion_engine import (
     FusionEngine,
     IAssociator,
     MahalanobisAssociator,
-    MLPAssociator,
 )
-from ai_association_model import PairwiseAssociationMLP, extract_pair_features
-from sim.dataset import build_scenario_split_dataset
 
 
 def test_pinhole_projection_center_and_lateral():
@@ -284,89 +281,3 @@ def test_calibration_overlay_draws_radar_projection_lines():
     assert not np.array_equal(with_grid, img)
 
 
-def test_pairwise_association_mlp_predict_and_cost_matrix():
-    """PairwiseAssociationMLP dự đoán xác suất ghép cặp hợp lý và sinh ma trận chi phí -log(p)."""
-    mlp = PairwiseAssociationMLP.load_default()
-    r_near = TrackedTarget(target_id=1, x_m=0.0, y_m=2.6, speed_kmh=0.0, valid=True, age_frames=5)
-    r_far = TrackedTarget(target_id=2, x_m=0.0, y_m=4.8, speed_kmh=0.0, valid=True, age_frames=5)
-    det_tall = Detection(x1=535.0, y1=80.0, x2=745.0, y2=705.0, confidence=0.90, class_id=0, class_name="Người")
-    det_short = Detection(x1=585.0, y1=230.0, x2=695.0, y2=584.0, confidence=0.85, class_id=0, class_name="Người")
-
-    f_match = extract_pair_features(r_near, 640.0, det_tall, 1280.0, 720.0)
-    f_mismatch = extract_pair_features(r_far, 640.0, det_tall, 1280.0, 720.0)
-    probs = mlp.predict_proba(np.vstack([f_match, f_mismatch]))
-    assert probs.shape == (2,)
-    assert np.all((probs > 0.0) & (probs < 1.0))
-    assert probs[0] > probs[1]
-
-    cost_mat, prob_mat = mlp.build_cost_matrix([(r_near, 640.0), (r_far, 640.0)], [det_tall, det_short], 1280.0, 720.0)
-    assert cost_mat.shape == (2, 2)
-    assert prob_mat.shape == (2, 2)
-    assert cost_mat[0, 0] < cost_mat[1, 0]
-
-
-def test_fusion_engine_ai_mlp_mode_crossing_targets():
-    """FusionEngine(assoc_mode='ai_mlp') phân giải đúng cặp gần-xa cắt mặt và cho phép chuyển về mahalanobis."""
-    engine = FusionEngine(hfov_deg=65.0, invert_radar_x=False, assoc_mode="ai_mlp")
-    r_near = TrackedTarget(target_id=1, x_m=0.02, y_m=2.6, speed_kmh=-1.5, valid=True, closing_speed_mps=0.4, age_frames=5)
-    r_far = TrackedTarget(target_id=2, x_m=-0.02, y_m=4.8, speed_kmh=0.0, valid=True, closing_speed_mps=0.0, age_frames=5)
-    det_tall = Detection(x1=535.0, y1=80.0, x2=745.0, y2=705.0, confidence=0.90, class_id=0, class_name="Người")
-    det_short = Detection(x1=585.0, y1=230.0, x2=695.0, y2=584.0, confidence=0.85, class_id=0, class_name="Người")
-
-    fused_ai = engine.fuse([r_near, r_far], [det_tall, det_short], (720, 1280), now_ts=100.0)
-    assoc_ai = {f.id: f for f in fused_ai if f.is_associated}
-    assert len(assoc_ai) == 2
-    assert assoc_ai[1].detection is det_tall
-    assert assoc_ai[2].detection is det_short
-    assert 0.0 < assoc_ai[1].assoc_confidence <= 1.0
-    assert engine.get_target_assoc_confidence(1) == pytest.approx(assoc_ai[1].assoc_confidence)
-
-    engine.set_assoc_mode("mahalanobis")
-    assert engine.assoc_mode == "mahalanobis"
-    fused_maha = engine.fuse([r_near], [det_tall], (720, 1280), now_ts=100.1)
-    assert fused_maha[0].is_associated is True
-    assert fused_maha[0].assoc_confidence is None
-
-
-def test_fusion_engine_default_mode_is_mahalanobis():
-    """Khởi tạo mặc định FusionEngine() giữ nguyên assoc_mode='mahalanobis' để tương thích ngược."""
-    engine = FusionEngine()
-    assert engine.assoc_mode == "mahalanobis"
-    assert isinstance(engine.associator, IAssociator)
-    assert isinstance(engine.associator, MahalanobisAssociator)
-
-
-def test_associator_strategy_pattern_and_fallback():
-    """MLPAssociator tự động lùi về MahalanobisAssociator khi thiếu model hoặc model lỗi."""
-    maha = MahalanobisAssociator(hfov_deg=65.0, invert_radar_x=False)
-    r = TrackedTarget(target_id=1, x_m=0.0, y_m=3.0, speed_kmh=0.0, valid=True, age_frames=5)
-    det = Detection(x1=580.0, y1=200.0, x2=700.0, y2=550.0, confidence=0.9, class_id=0, class_name="Người")
-
-    # 1. model=None -> fallback sang Mahalanobis
-    mlp_none = MLPAssociator(model=None, fallback=maha)
-    assert mlp_none.mode_name == "mahalanobis"
-    c_none, p_none = mlp_none.build_cost_matrix([(r, 640.0)], [det], 1280.0, 720.0)
-    c_maha, p_maha = maha.build_cost_matrix([(r, 640.0)], [det], 1280.0, 720.0)
-    assert p_none is None and p_maha is None
-    assert np.allclose(c_none, c_maha)
-
-    # 2. model lỗi -> fallback sang Mahalanobis không làm sập luồng fuse
-    class _BrokenModel:
-        def build_cost_matrix(self, *args, **kwargs):
-            raise RuntimeError("simulated inference error")
-
-    mlp_broken = MLPAssociator(model=_BrokenModel(), fallback=maha)
-    c_broken, p_broken = mlp_broken.build_cost_matrix([(r, 640.0)], [det], 1280.0, 720.0)
-    assert p_broken is None
-    assert np.allclose(c_broken, c_maha)
-
-
-def test_sim_scenario_split_has_no_leakage_and_multinoise():
-    """Tập mô phỏng sim/ sinh đủ 3 mức nhiễu và tách train/val/test theo kịch bản độc lập."""
-    ds = build_scenario_split_dataset(n_per_combo=4, seed=42)
-    assert ds["X_train"].shape[1] == 10
-    assert ds["X_val"].shape[1] == 10
-    assert ds["X_test"].shape[1] == 10
-    assert len(ds["test_frames"]) > 0
-    noises = {fr.noise_level for fr, _, _ in ds["test_frames"]}
-    assert noises == {"low", "medium", "high"}

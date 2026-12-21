@@ -537,7 +537,7 @@ class _VisualTrack:
 
         cur_sc = self._class_scores.get(self.class_id, (0.0, self.class_name))[0]
         best_cid, (best_sc, best_cname) = max(self._class_scores.items(), key=lambda kv: kv[1][0])
-        if best_cid != self.class_id and ((best_sc > cur_sc and conf_c >= 0.45) or self.hits <= 1):
+        if best_cid != self.class_id and ((best_sc > cur_sc * 1.25 and conf_c >= 0.55) or self.hits <= 1):
             self.class_id = best_cid
             self.class_name = best_cname
 

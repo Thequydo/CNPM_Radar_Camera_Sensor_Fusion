@@ -607,9 +607,9 @@ class BackgroundModel:
         targets: List[RadarTarget],
         now: float,
         hold_sec: float = 8.0,
-        min_frames: int = 40,
+        min_frames: int = 45,
         max_speed_kmh: float = 0.35,
-        expire_sec: float = 4.0,
+        expire_sec: float = 12.0,
     ) -> int:
         """
         Tự động học các điểm phản xạ tĩnh đứng yên liên tục >= hold_sec
@@ -683,8 +683,8 @@ class BackgroundModel:
         for k in stale:
             self._auto_candidates.pop(k, None)
 
-        if added > 0 or removed > 0:
-            self.save()
+        # Không ghi đè background.json vĩnh viễn bằng điểm nền tự học tạm thời
+        # (tránh tạo vùng mù vĩnh viễn khi người đứng yên tạm trong vùng cảnh báo).
         return added
 
     def clear(self) -> None:
@@ -831,8 +831,8 @@ class _TrackState:
         self.pred_state = self.kf_state.copy()
         self.pred_P = self.kf_P.copy()
 
-        # Cửa sổ trượt N=6 khung cho hồi quy tuyến tính khoảng cách theo thời gian -> closing_speed & TTC ổn định
-        self.dist_history: deque = deque([(float(timestamp), float(target.distance_m))], maxlen=6)
+        # Cửa sổ trượt N=8 khung cho hồi quy tuyến tính khoảng cách theo thời gian -> closing_speed & TTC ổn định
+        self.dist_history: deque = deque([(float(timestamp), float(target.distance_m))], maxlen=8)
 
     def predict_kf(self, dt: float) -> Tuple[np.ndarray, np.ndarray]:
         dt_c = max(0.01, min(0.50, float(dt)))
@@ -1023,18 +1023,25 @@ class RadarTracker:
                 else:
                     fused_closing = inst_closing_mps
 
+                # Khử trôi tốc độ ảo khi người/vật đứng yên (nhiễu micro-Doppler & dao động tâm phản xạ ±15cm của LD2450)
+                # Không bóp tr.kf_state[2]/kf_state[3] để giữ dự đoán động học khi 2 người đi cắt ngang nhau
+                raw_disp = math.hypot(det.x_m - tr.x_m, det.y_m - tr.y_m)
+                if abs(float(det.speed_kmh)) < 1.1 and abs(fused_closing) < 0.45 and raw_disp < 0.22:
+                    fused_closing *= 0.15
+
                 vel_alpha = min(alpha * 0.50, 0.28)
                 if not tr.has_velocity_sample:
                     tr.closing_speed_mps = fused_closing
                     tr.has_velocity_sample = True
                 else:
                     # EMA chống gai đột biến trong khi vẫn bám nhanh xu hướng hồi quy N khung
-                    close_alpha = max(vel_alpha, 0.45)
+                    close_alpha = max(vel_alpha, 0.40)
                     tr.closing_speed_mps = close_alpha * fused_closing + (1.0 - close_alpha) * tr.closing_speed_mps
 
                 tr.prev_raw_distance_m = det.distance_m
                 # Làm mượt vận tốc Doppler từ radar (giữ nguyên dấu âm = lại gần, dương = ra xa)
-                tr.speed_kmh = vel_alpha * float(det.speed_kmh) + (1.0 - vel_alpha) * tr.speed_kmh
+                det_spd = 0.0 if (abs(float(det.speed_kmh)) < 0.9 and abs(fused_closing) < 0.30) else float(det.speed_kmh)
+                tr.speed_kmh = vel_alpha * det_spd + (1.0 - vel_alpha) * tr.speed_kmh
 
             tr.resolution = det.resolution
             tr.last_timestamp = now
@@ -1509,6 +1516,10 @@ try:
                 # 1. Mở cổng Serial nếu chưa mở
                 if self.serial_conn is None or not self.serial_conn.is_open:
                     try:
+                        if not self.port or not str(self.port).upper().startswith("COM"):
+                            avail = get_available_ports()
+                            if avail:
+                                self.port = next((p for p in avail if p == "COM5"), avail[0])
                         self.serial_conn = serial.Serial(self.port, self.baudrate, timeout=0.2)
                         init_res = self._send_multitarget_init(self.serial_conn)
                         self.pipeline.decoder.reset()

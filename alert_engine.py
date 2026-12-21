@@ -91,6 +91,17 @@ class AlertStateMachine:
         self.deescalate_start_time: Optional[float] = None
         self.last_transition_time: float = 0.0
 
+    def reset(self) -> None:
+        """Đưa máy trạng thái về An toàn ban đầu (dùng khi bắt đầu phiên hoặc lặp lại mô phỏng)."""
+        self.approaching_history.clear()
+        self.near_hold_active_until = 0.0
+        self.near_hold_target = None
+        self.blind_zone_active = False
+        self.current_state = AlertSeverity.SAFE
+        self.pending_lower_state = None
+        self.deescalate_start_time = None
+        self.last_transition_time = 0.0
+
     def reload_config(self, cfg: Optional[Dict[str, Any]] = None) -> None:
         """Cập nhật các ngưỡng từ cấu hình config.json"""
         if cfg is not None:
@@ -117,28 +128,31 @@ class AlertStateMachine:
         - WARN: distance_m < warn_distance_m HOẶC (ttc_sec is not None VÀ ttc_sec < warn_ttc)
         - SAFE: các trường hợp còn lại
         """
-        if not getattr(target, "valid", True):
+        if not getattr(target, "valid", True) or not getattr(target, "in_ego_path", True):
             return AlertSeverity.SAFE
 
         d = float(target.distance_m)
         ttc = target.ttc_sec
         closing_v = getattr(target, "closing_speed_mps", 0.0)
 
-        # QUY TẮC BẢO VỆ NGƯỠNG AN TOÀN (FR-07 & Chú giải Radar):
-        # 1. Nếu ngoài cự ly cảnh báo (d >= warn_distance_m = 3.5m): Luôn là SAFE (Không bao giờ báo động ở cự ly xa)
+        is_closing = (closing_v > self.min_closing_speed_mps)
+        is_in_corridor = abs(float(getattr(target, "x_m", 0.0))) <= 1.8
+        is_ttc_danger = (ttc is not None and 0.0 < ttc < self.danger_ttc_sec)
+        is_ttc_warn = (ttc is not None and 0.0 < ttc < self.warn_ttc_sec)
+
+        # 1. Ở cự ly xa (d >= warn_distance_m): chỉ cảnh báo khi nằm trong hành lang làn xe (|x| <= 1.8m) và TTC nguy hiểm
         if d >= self.warn_distance_m:
+            if is_in_corridor and is_closing and is_ttc_danger:
+                return AlertSeverity.DANGER
+            if is_in_corridor and is_closing and is_ttc_warn:
+                return AlertSeverity.WARN
             return AlertSeverity.SAFE
 
         # QUY TẮC BẮT BUỘC: Vật đứng yên (closing_v <= 0.3 m/s) TUYỆT ĐỐI KHÔNG ĐƯỢC ra mức ĐỎ (Nguy cơ va chạm)
         # Chỉ khi đang TIẾN LẠI GẦN (closing_v > min_closing_speed_mps) mới có thể kích hoạt mức ĐỎ
-        is_closing = (closing_v > self.min_closing_speed_mps)
-
-        # Điều kiện ĐỎ (Nguy cơ va chạm): Phải nằm trong cự ly theo dõi (d < warn_distance_m) VÀ
-        # (cự ly < danger_distance_m HOẶC ttc < danger_ttc_sec) VÀ đang tiến lại gần
-        is_ttc_danger = (ttc is not None and ttc < self.danger_ttc_sec)
         is_dist_danger_and_closing = (d < self.danger_distance_m and is_closing)
 
-        if is_closing and (is_ttc_danger or is_dist_danger_and_closing):
+        if is_closing and ((is_ttc_danger and is_in_corridor) or is_dist_danger_and_closing):
             return AlertSeverity.DANGER
 
         # Điều kiện VÀNG (Có vật trong vùng cảnh báo): Cự ly d < warn_distance_m
@@ -157,7 +171,10 @@ class AlertStateMachine:
         t_now = time.monotonic() if timestamp is None else float(timestamp)
         eval_start_wall = time.perf_counter()
 
-        valid_targets = [t for t in targets if getattr(t, "valid", True)]
+        valid_targets = [
+            t for t in targets
+            if getattr(t, "valid", True) and getattr(t, "in_ego_path", True)
+        ]
         current_valid_ids = set()
 
         # 1. Quản lý các mục tiêu đã xác nhận đang tiến lại gần (closing_speed_mps > min_closing_speed_mps)
@@ -314,6 +331,11 @@ class IncidentAggregator:
                     notes=notes,
                     created_at=now_dt_str,
                 )
+
+            # Cập nhật nhãn đối tượng nếu khung đầu chưa nhận dạng được nhưng khung sau Camera đã thấy
+            unknown_labels = ("", "Chưa xác định", "Không xác định", "RADAR_ONLY")
+            if self.current_incident.object_type in unknown_labels and object_type not in unknown_labels:
+                self.current_incident.object_type = object_type
 
             # Cập nhật ghi chú nếu có (ví dụ: mục tiêu vào vùng mù)
             if notes:

@@ -19,6 +19,8 @@ import secrets
 import hashlib
 import hmac
 import sqlite3
+import threading
+import unicodedata
 from datetime import datetime, timedelta
 from typing import Optional, Tuple, List, Dict
 from config import DB_PATH, get_config
@@ -33,6 +35,13 @@ _mysql_last_error = ""
 _last_mysql_check_time = 0.0
 _mysql_check_interval = 10.0  # Thử lại kết nối MySQL tối đa 10s một lần khi offline để tránh giật lag
 _is_mysql_server_available = False
+_sync_lock = threading.Lock()
+
+
+def _is_testing_fixture() -> bool:
+    """Kiểm tra xem DB_PATH có đang trỏ sang CSDL tạm phục vụ pytest hay không."""
+    from config import DB_PATH as DEFAULT_DB_PATH
+    return DB_PATH != DEFAULT_DB_PATH
 
 
 class DBProxyCursor:
@@ -67,7 +76,7 @@ class DBProxyCursor:
         return self.raw.fetchone()
 
     def fetchall(self):
-        return self.raw.fetchall()
+        return list(self.raw.fetchall())
 
     def fetchmany(self, size=None):
         return self.raw.fetchmany(size) if size else self.raw.fetchmany()
@@ -173,8 +182,7 @@ def get_connection():
     backend_pref = cfg.get("db_backend", "mysql")
 
     # Nếu đang chạy test tạm thời (DB_PATH bị đổi sang file test fixture), ưu tiên SQLite của test
-    from config import DB_PATH as DEFAULT_DB_PATH
-    is_testing_fixture = (DB_PATH != DEFAULT_DB_PATH)
+    is_testing_fixture = _is_testing_fixture()
 
     if backend_pref == "mysql" and pymysql is not None and not is_testing_fixture:
         raw_mysql = get_mysql_raw_connection(create_db_if_missing=True)
@@ -247,70 +255,203 @@ def probe_and_update_db_status(timeout_sec: float = 0.4) -> dict:
     return get_active_db_info()
 
 
-def sync_sqlite_to_mysql():
-    """Đồng bộ dữ liệu người dùng, cấu hình và sự cố từ SQLite sang MySQL nếu MySQL mới khởi tạo"""
-    if _active_backend != "mysql" or not os.path.exists(DB_PATH):
-        return
+def _incident_sync_key(row) -> tuple:
+    """Khóa tự nhiên khử trùng bản ghi sự cố khi đồng bộ 2 chiều MySQL <-> SQLite."""
+    return (
+        str(row[0] or ""),
+        str(row[1] or ""),
+        str(row[2] or ""),
+        str(row[3] or ""),
+        round(float(row[4] or 0.0), 2),
+        round(float(row[6] or 0.0), 1),
+        str(row[7] or ""),
+        str(row[13] or ""),
+    )
 
+
+def _alert_sync_key(row) -> tuple:
+    """Khóa tự nhiên khử trùng bản ghi alert_logs khi đồng bộ 2 chiều."""
+    return (
+        str(row[2] or ""),
+        str(row[3] or ""),
+        round(float(row[4] or 0.0), 2),
+        str(row[7] or ""),
+        str(row[8] or ""),
+        str(row[1] or ""),
+    )
+
+
+def _sync_bidirectional_pair(sq_conn, my_conn) -> dict:
+    """
+    Đồng bộ hai chiều không trùng lặp giữa một kết nối SQLite và một kết nối MySQL (hoặc proxy).
+    - Người dùng (users), Cấu hình (system_settings), Sự cố (incidents), Nhật ký cảnh báo (alert_logs).
+    - Bỏ qua các bản ghi test tự động chứa 'TEST_ISOLATION'.
+    """
+    stats = {"users_to_my": 0, "users_to_sq": 0, "inc_to_my": 0, "inc_to_sq": 0, "al_to_my": 0, "al_to_sq": 0}
+    sq_cur = sq_conn.cursor()
+    my_cur = my_conn.cursor()
+
+    # 1. Đồng bộ người dùng hai chiều theo username
+    sq_cur.execute("SELECT username, password_hash, salt, full_name, role, is_locked, failed_attempts, locked_until, created_at FROM users")
+    sq_users = list(sq_cur.fetchall())
+    sq_user_map = {u[0]: u for u in sq_users}
+
+    my_cur.execute("SELECT username, password_hash, salt, full_name, role, is_locked, failed_attempts, locked_until, created_at FROM users")
+    my_users = list(my_cur.fetchall())
+    my_user_map = {u[0]: u for u in my_users}
+
+    for uname, u in sq_user_map.items():
+        if uname not in my_user_map:
+            my_cur.execute("""
+                INSERT INTO users (username, password_hash, salt, full_name, role, is_locked, failed_attempts, locked_until, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, u)
+            stats["users_to_my"] += 1
+
+    for uname, u in my_user_map.items():
+        if uname not in sq_user_map:
+            sq_cur.execute("""
+                INSERT INTO users (username, password_hash, salt, full_name, role, is_locked, failed_attempts, locked_until, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, u)
+            stats["users_to_sq"] += 1
+
+    # Ánh xạ username -> local id riêng trên từng DB
+    sq_cur.execute("SELECT username, id FROM users")
+    sq_uid_by_name = {r[0]: r[1] for r in sq_cur.fetchall()}
+    my_cur.execute("SELECT username, id FROM users")
+    my_uid_by_name = {r[0]: r[1] for r in my_cur.fetchall()}
+
+    # 2. Đồng bộ cấu hình hai chiều
+    sq_cur.execute("SELECT key, value FROM system_settings")
+    sq_settings = dict(sq_cur.fetchall())
+    if getattr(my_conn, "is_mysql", False):
+        my_cur.execute("SELECT `key`, `value` FROM system_settings")
+    else:
+        my_cur.execute("SELECT key, value FROM system_settings")
+    my_settings = dict(my_cur.fetchall())
+
+    for k, v in sq_settings.items():
+        if k not in my_settings:
+            my_cur.execute("""
+                INSERT INTO system_settings (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """, (k, v))
+    for k, v in my_settings.items():
+        if k not in sq_settings:
+            sq_cur.execute("""
+                INSERT INTO system_settings (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """, (k, v))
+
+    # 3. Đồng bộ incidents hai chiều
+    inc_cols = (
+        "start_time, end_time, max_severity, object_type, min_distance_m, "
+        "min_ttc_sec, max_speed_kmh, image_path, notes, created_at, "
+        "closing_speed_mps, speed_kmh_raw, user_id, username"
+    )
+    sq_cur.execute(f"SELECT {inc_cols} FROM incidents")
+    sq_incs = [r for r in sq_cur.fetchall() if "TEST_ISOLATION" not in str(r[8] or "")]
+    my_cur.execute(f"SELECT {inc_cols} FROM incidents")
+    my_incs = [r for r in my_cur.fetchall() if "TEST_ISOLATION" not in str(r[8] or "")]
+
+    sq_inc_keys = {_incident_sync_key(r) for r in sq_incs}
+    my_inc_keys = {_incident_sync_key(r) for r in my_incs}
+
+    for r in sq_incs:
+        k = _incident_sync_key(r)
+        if k not in my_inc_keys:
+            row_l = list(r)
+            uname = row_l[13]
+            if uname and uname in my_uid_by_name:
+                row_l[12] = my_uid_by_name[uname]
+            my_cur.execute(f"INSERT INTO incidents ({inc_cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tuple(row_l))
+            my_inc_keys.add(k)
+            stats["inc_to_my"] += 1
+
+    for r in my_incs:
+        k = _incident_sync_key(r)
+        if k not in sq_inc_keys:
+            row_l = list(r)
+            uname = row_l[13]
+            if uname and uname in sq_uid_by_name:
+                row_l[12] = sq_uid_by_name[uname]
+            sq_cur.execute(f"INSERT INTO incidents ({inc_cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tuple(row_l))
+            sq_inc_keys.add(k)
+            stats["inc_to_sq"] += 1
+
+    # 4. Đồng bộ alert_logs hai chiều
+    al_cols = (
+        "user_id, username, timestamp, object_type, distance_m, velocity_kmh, ttc_sec, severity, image_path, "
+        "start_time, end_time, min_distance_m, min_ttc_sec, max_speed_kmh, max_severity, notes, closing_speed_mps, speed_kmh_raw"
+    )
+    sq_cur.execute(f"SELECT {al_cols} FROM alert_logs")
+    sq_als = [r for r in sq_cur.fetchall() if "TEST_ISOLATION" not in str(r[15] or "")]
+    my_cur.execute(f"SELECT {al_cols} FROM alert_logs")
+    my_als = [r for r in my_cur.fetchall() if "TEST_ISOLATION" not in str(r[15] or "")]
+
+    sq_al_keys = {_alert_sync_key(r) for r in sq_als}
+    my_al_keys = {_alert_sync_key(r) for r in my_als}
+    al_placeholders = ", ".join(["?"] * 18)
+
+    for r in sq_als:
+        k = _alert_sync_key(r)
+        if k not in my_al_keys:
+            row_l = list(r)
+            uname = row_l[1]
+            if uname and uname in my_uid_by_name:
+                row_l[0] = my_uid_by_name[uname]
+            my_cur.execute(f"INSERT INTO alert_logs ({al_cols}) VALUES ({al_placeholders})", tuple(row_l))
+            my_al_keys.add(k)
+            stats["al_to_my"] += 1
+
+    for r in my_als:
+        k = _alert_sync_key(r)
+        if k not in sq_al_keys:
+            row_l = list(r)
+            uname = row_l[1]
+            if uname and uname in sq_uid_by_name:
+                row_l[0] = sq_uid_by_name[uname]
+            sq_cur.execute(f"INSERT INTO alert_logs ({al_cols}) VALUES ({al_placeholders})", tuple(row_l))
+            sq_al_keys.add(k)
+            stats["al_to_sq"] += 1
+
+    sq_conn.commit()
+    my_conn.commit()
+    return stats
+
+
+def sync_bidirectional() -> Optional[dict]:
+    """Đồng bộ hai chiều MySQL <-> SQLite bất cứ khi nào MySQL sẵn sàng."""
+    if _active_backend != "mysql" or _is_testing_fixture():
+        return None
+    if not _sync_lock.acquire(blocking=False):
+        return None
     try:
+        db_dir = os.path.dirname(os.path.abspath(DB_PATH))
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
         with sqlite3.connect(DB_PATH) as sq_conn:
-            sq_cur = sq_conn.cursor()
-
+            try:
+                sq_conn.execute("PRAGMA journal_mode=WAL;")
+                sq_conn.execute("PRAGMA synchronous=NORMAL;")
+            except Exception:
+                pass
+            _init_sqlite_schema(sq_conn)
             with get_connection() as my_conn:
-                my_cur = my_conn.cursor()
-
-                # 1. Đồng bộ người dùng
-                my_cur.execute("SELECT COUNT(*) FROM users")
-                if my_cur.fetchone()[0] == 0:
-                    sq_cur.execute("SELECT username, password_hash, salt, full_name, role, is_locked, failed_attempts, created_at FROM users")
-                    users = sq_cur.fetchall()
-                    for u in users:
-                        my_cur.execute("""
-                            INSERT INTO users (username, password_hash, salt, full_name, role, is_locked, failed_attempts, created_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """, u)
-
-                # 2. Đồng bộ cấu hình
-                sq_cur.execute("SELECT key, value FROM system_settings")
-                settings = sq_cur.fetchall()
-                for k, v in settings:
-                    my_cur.execute("""
-                        INSERT INTO system_settings (`key`, `value`) VALUES (?, ?)
-                        ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)
-                    """, (k, v))
-
-                # 3. Đồng bộ sự cố
-                my_cur.execute("SELECT COUNT(*) FROM incidents")
-                if my_cur.fetchone()[0] == 0:
-                    sq_cur.execute("PRAGMA table_info(incidents)")
-                    cols = [c[1] for c in sq_cur.fetchall()]
-                    has_u = ("user_id" in cols)
-                    if has_u:
-                        sq_cur.execute("""
-                            SELECT start_time, end_time, max_severity, object_type, min_distance_m, min_ttc_sec, max_speed_kmh, image_path, notes, created_at, closing_speed_mps, speed_kmh_raw, user_id, username
-                            FROM incidents
-                        """)
-                    else:
-                        sq_cur.execute("""
-                            SELECT start_time, end_time, max_severity, object_type, min_distance_m, min_ttc_sec, max_speed_kmh, image_path, notes, created_at, closing_speed_mps, speed_kmh_raw
-                            FROM incidents
-                        """)
-                    inc_rows = sq_cur.fetchall()
-                    for r in inc_rows:
-                        if has_u:
-                            my_cur.execute("""
-                                INSERT INTO incidents (start_time, end_time, max_severity, object_type, min_distance_m, min_ttc_sec, max_speed_kmh, image_path, notes, created_at, closing_speed_mps, speed_kmh_raw, user_id, username)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """, r)
-                        else:
-                            # Gán mặc định cho user admin đầu tiên
-                            row_list = list(r) + [1, "admin"]
-                            my_cur.execute("""
-                                INSERT INTO incidents (start_time, end_time, max_severity, object_type, min_distance_m, min_ttc_sec, max_speed_kmh, image_path, notes, created_at, closing_speed_mps, speed_kmh_raw, user_id, username)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """, tuple(row_list))
+                if not getattr(my_conn, "is_mysql", False):
+                    return None
+                return _sync_bidirectional_pair(sq_conn, my_conn)
     except Exception as e:
-        print("[LỖI ĐỒNG BỘ SQLITE SANG MYSQL]:", e)
+        print("[LỖI ĐỒNG BỘ 2 CHIỀU MYSQL <-> SQLITE]:", e)
+        return None
+    finally:
+        _sync_lock.release()
+
+
+def sync_sqlite_to_mysql():
+    """Giữ tương thích ngược: kích hoạt đồng bộ hai chiều MySQL <-> SQLite."""
+    return sync_bidirectional()
 
 
 def hash_password_pbkdf2(password: str, salt: Optional[str] = None, iterations: int = 100000) -> Tuple[str, str]:
@@ -436,11 +577,18 @@ def init_db():
             """)
             conn.commit()
 
-            # Tự động nạp dữ liệu cũ từ SQLite nếu MySQL mới tinh
-            sync_sqlite_to_mysql()
+            # Đồng bộ hai chiều giữa SQLite cục bộ và MySQL khi MySQL hoạt động
+            sync_bidirectional()
 
         else:
-            # Backend SQLite Cục bộ
+            _init_sqlite_schema(conn)
+
+
+def _init_sqlite_schema(conn):
+    """Khởi tạo / nâng cấp cấu trúc bảng trên kết nối SQLite."""
+    cursor = conn.cursor()
+    # Backend SQLite Cục bộ
+    if True:
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS users (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1056,7 +1204,66 @@ def insert_incident(
               round(float(closing_speed_mps), 2), round(float(speed_kmh_raw), 1),
               user_id, username))
         conn.commit()
-        return inc_id
+    if conn.is_mysql and not _is_testing_fixture() and "TEST_ISOLATION" not in str(notes or ""):
+        _mirror_incident_to_sqlite(
+            start_time=start_time, end_time=end_time, max_severity=max_severity, object_type=object_type,
+            min_distance_m=min_distance_m, min_ttc_sec=min_ttc_sec, max_speed_kmh=max_speed_kmh,
+            image_path=image_path, notes=notes, now_str=now_str,
+            closing_speed_mps=closing_speed_mps, speed_kmh_raw=speed_kmh_raw,
+            user_id=user_id, username=username,
+        )
+    return inc_id
+
+
+def _mirror_incident_to_sqlite(
+    start_time: str,
+    end_time: str,
+    max_severity: str,
+    object_type: str,
+    min_distance_m: float,
+    min_ttc_sec,
+    max_speed_kmh: float,
+    image_path: str,
+    notes: str,
+    now_str: str,
+    closing_speed_mps: float,
+    speed_kmh_raw: float,
+    user_id: Optional[int],
+    username: str,
+) -> None:
+    """Ghi song song sự cố từ MySQL xuống SQLite cục bộ để chế độ offline luôn đồng bộ."""
+    try:
+        with sqlite3.connect(DB_PATH) as sq_conn:
+            _init_sqlite_schema(sq_conn)
+            sq_cur = sq_conn.cursor()
+            sq_uid = user_id
+            if username:
+                sq_cur.execute("SELECT id FROM users WHERE username = ?", (username,))
+                u_row = sq_cur.fetchone()
+                if u_row:
+                    sq_uid = u_row[0]
+            sq_cur.execute("""
+                INSERT INTO incidents (start_time, end_time, max_severity, object_type, min_distance_m, min_ttc_sec, max_speed_kmh, image_path, notes, created_at, closing_speed_mps, speed_kmh_raw, user_id, username)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (start_time, end_time, max_severity, object_type, round(min_distance_m, 2),
+                  round(min_ttc_sec, 2) if min_ttc_sec is not None else None,
+                  round(abs(float(max_speed_kmh)), 1), image_path, notes, now_str,
+                  round(float(closing_speed_mps), 2), round(float(speed_kmh_raw), 1),
+                  sq_uid, username))
+            sq_cur.execute("""
+                INSERT INTO alert_logs (timestamp, object_type, distance_m, velocity_kmh, ttc_sec, severity, image_path,
+                                        start_time, end_time, min_distance_m, min_ttc_sec, max_speed_kmh, max_severity, notes, closing_speed_mps, speed_kmh_raw, user_id, username)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (start_time, object_type, round(min_distance_m, 2), round(float(speed_kmh_raw), 1),
+                  round(min_ttc_sec, 2) if min_ttc_sec is not None else None, max_severity, image_path,
+                  start_time, end_time, round(min_distance_m, 2),
+                  round(min_ttc_sec, 2) if min_ttc_sec is not None else None,
+                  round(abs(float(max_speed_kmh)), 1), max_severity, notes,
+                  round(float(closing_speed_mps), 2), round(float(speed_kmh_raw), 1),
+                  sq_uid, username))
+            sq_conn.commit()
+    except Exception as e:
+        print("[CẢNH BÁO MIRROR SQLITE]:", e)
 
 
 def get_filtered_alerts(severity_filter="TẤT CẢ", search_text="", limit=100, user_id: Optional[int] = None, username: Optional[str] = None):
@@ -1086,6 +1293,16 @@ def get_filtered_alerts(severity_filter="TẤT CẢ", search_text="", limit=100,
         return cursor.fetchall()
 
 
+def _normalize_search_text(text: Optional[str]) -> str:
+    """Chuẩn hóa chuỗi tìm kiếm: chữ thường, bỏ dấu tiếng Việt (kể cả đ/Đ)."""
+    if not text:
+        return ""
+    s = str(text).replace("đ", "d").replace("Đ", "D")
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return s.lower().strip()
+
+
 def get_filtered_incidents(
     severity_filter="TẤT CẢ",
     date_filter="",
@@ -1098,6 +1315,7 @@ def get_filtered_incidents(
     Lấy danh sách sự cố có phân quyền theo tài khoản người dùng:
     - Nếu có user_id (Operator): Chỉ lấy sự cố do chính tài khoản đó ghi nhận.
     - Nếu user_id is None (Admin): Lấy tất cả hoặc có thể tìm kiếm theo username.
+    - Hỗ trợ tìm kiếm tiếng Việt không phân biệt hoa/thường và không dấu.
     """
     query = """
         SELECT id, start_time, end_time, object_type, min_distance_m, max_speed_kmh, min_ttc_sec, max_severity, image_path, notes, closing_speed_mps, speed_kmh_raw, user_id, username 
@@ -1114,23 +1332,41 @@ def get_filtered_incidents(
     elif username:
         query += " AND username = ?"
         params.append(username)
-    if severity_filter and severity_filter != "TẤT CẢ":
+    if severity_filter and severity_filter.strip().upper() != "TẤT CẢ":
         query += " AND max_severity LIKE ?"
         params.append(f"%{severity_filter}%")
     if date_filter:
         query += " AND (start_time LIKE ? OR end_time LIKE ?)"
         params.extend([f"{date_filter}%", f"{date_filter}%"])
-    if search_text:
-        query += " AND (object_type LIKE ? OR start_time LIKE ? OR id = ? OR username LIKE ?)"
-        params.extend([f"%{search_text}%", f"%{search_text}%", search_text if search_text.isdigit() else -1, f"%{search_text}%"])
+
+    q_norm = _normalize_search_text(search_text)
+    if q_norm.startswith("#") and q_norm[1:].isdigit():
+        q_norm_id = q_norm[1:]
+    else:
+        q_norm_id = q_norm
+
+    fetch_limit = max(int(limit) * 10, 2000) if q_norm else int(limit)
     query += " ORDER BY id DESC LIMIT ?"
-    params.append(limit)
+    params.append(fetch_limit)
 
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(query, params)
         rows = cursor.fetchall()
-        if not rows and not date_filter and user_id is None:
+        if q_norm:
+            matched = []
+            for r in rows:
+                haystack = _normalize_search_text(
+                    f"{r[0]} {r[1]} {r[2]} {r[3]} {r[7]} {r[9] or ''} {r[13] or ''}"
+                )
+                if q_norm in haystack or (q_norm_id and q_norm_id == str(r[0])):
+                    matched.append(r)
+                    if len(matched) >= int(limit):
+                        break
+            return matched
+
+        has_active_filter = bool(date_filter or user_id is not None or username or (severity_filter and severity_filter.strip().upper() != "TẤT CẢ"))
+        if not rows and not has_active_filter:
             cursor.execute("""
                 SELECT id, timestamp, timestamp, object_type, distance_m, velocity_kmh, ttc_sec, severity, image_path, notes, closing_speed_mps, velocity_kmh, user_id, username
                 FROM alert_logs ORDER BY id DESC LIMIT ?
@@ -1139,9 +1375,9 @@ def get_filtered_incidents(
         return rows
 
 
-def export_to_csv(export_path: str, severity_filter: str = "TẤT CẢ", date_filter: str = "", user_id: Optional[int] = None, username: Optional[str] = None) -> int:
+def export_to_csv(export_path: str, severity_filter: str = "TẤT CẢ", date_filter: str = "", user_id: Optional[int] = None, username: Optional[str] = None, search_text: str = "") -> int:
     """Xuất danh sách sự cố ra file CSV với mã hóa UTF-8 BOM (utf-8-sig) có gắn tài khoản"""
-    records = get_filtered_incidents(severity_filter=severity_filter, date_filter=date_filter, search_text="", limit=10000, user_id=user_id, username=username)
+    records = get_filtered_incidents(severity_filter=severity_filter, date_filter=date_filter, search_text=search_text, limit=10000, user_id=user_id, username=username)
     headers = [
         "Mã sự cố (ID)",
         "Thời gian bắt đầu",
@@ -1166,12 +1402,12 @@ def export_to_csv(export_path: str, severity_filter: str = "TẤT CẢ", date_fi
     return len(records)
 
 
-def export_to_excel(export_path: str, severity_filter: str = "TẤT CẢ", date_filter: str = "", user_id: Optional[int] = None, username: Optional[str] = None) -> int:
+def export_to_excel(export_path: str, severity_filter: str = "TẤT CẢ", date_filter: str = "", user_id: Optional[int] = None, username: Optional[str] = None, search_text: str = "") -> int:
     """Xuất báo cáo sự cố chuyên nghiệp dạng bảng tính Microsoft Excel (.xlsx) qua openpyxl có gắn tài khoản"""
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
-    records = get_filtered_incidents(severity_filter=severity_filter, date_filter=date_filter, search_text="", limit=10000, user_id=user_id, username=username)
+    records = get_filtered_incidents(severity_filter=severity_filter, date_filter=date_filter, search_text=search_text, limit=10000, user_id=user_id, username=username)
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -1233,12 +1469,12 @@ def export_to_excel(export_path: str, severity_filter: str = "TẤT CẢ", date_
     return len(records)
 
 
-def export_incidents(export_path: str, severity_filter: str = "TẤT CẢ", date_filter: str = "", user_id: Optional[int] = None, username: Optional[str] = None) -> int:
+def export_incidents(export_path: str, severity_filter: str = "TẤT CẢ", date_filter: str = "", user_id: Optional[int] = None, username: Optional[str] = None, search_text: str = "") -> int:
     """Tự động phân nhánh xuất CSV hoặc Excel tùy theo đuôi tệp"""
     if export_path.lower().endswith(".xlsx"):
-        return export_to_excel(export_path, severity_filter, date_filter, user_id=user_id, username=username)
+        return export_to_excel(export_path, severity_filter, date_filter, user_id=user_id, username=username, search_text=search_text)
     else:
-        return export_to_csv(export_path, severity_filter, date_filter, user_id=user_id, username=username)
+        return export_to_csv(export_path, severity_filter, date_filter, user_id=user_id, username=username, search_text=search_text)
 
 
 if __name__ == "__main__":

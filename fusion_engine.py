@@ -38,7 +38,6 @@ except Exception:
 
 from detector_worker import Detection
 from radar_parser import TrackedTarget
-from ai_association_model import PairwiseAssociationMLP
 
 
 @dataclass
@@ -336,53 +335,16 @@ class MahalanobisAssociator(IAssociator):
 
                 diff = abs(px - cx)
                 maha_sq = (diff * diff) / var_tot
-                gate_px = max(0.6 * w_box, 80.0)
+                gate_px = max(0.8 * w_box, 120.0)
 
-                if (det.x1 - 45 <= px <= det.x2 + 45) and (maha_sq <= 4.5 or diff <= gate_px):
+                if (det.x1 - 95 <= px <= det.x2 + 95) and (maha_sq <= 6.5 or diff <= gate_px):
                     cost_mat[r_idx, d_idx] = maha_sq + 0.002 * diff
 
         return cost_mat, None
 
 
-class MLPAssociator(IAssociator):
-    """Chiến lược ghép cặp AI dùng PairwiseAssociationMLP, tự lùi về Mahalanobis khi lỗi."""
-
-    def __init__(
-        self,
-        model: Optional[PairwiseAssociationMLP],
-        fallback: MahalanobisAssociator,
-    ):
-        self.model = model
-        self.fallback = fallback
-
-    @property
-    def mode_name(self) -> str:
-        return "ai_mlp" if self.model is not None else self.fallback.mode_name
-
-    def build_cost_matrix(
-        self,
-        projected_radar: List[Tuple[TrackedTarget, Optional[float]]],
-        detections: List[Detection],
-        frame_w: float,
-        frame_h: float,
-        inf_cost: float = 1e6,
-    ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
-        if self.model is None:
-            return self.fallback.build_cost_matrix(
-                projected_radar, detections, frame_w, frame_h, inf_cost=inf_cost
-            )
-        try:
-            return self.model.build_cost_matrix(
-                projected_radar, detections, frame_w, frame_h, inf_cost=inf_cost
-            )
-        except Exception:
-            return self.fallback.build_cost_matrix(
-                projected_radar, detections, frame_w, frame_h, inf_cost=inf_cost
-            )
-
-
 class FusionEngine:
-    """Bộ máy kết hợp đa cảm biến Radar + Camera (Strategy Pattern IAssociator + Hungarian 1-1)"""
+    """Bộ máy kết hợp đa cảm biến Radar + Camera (Mahalanobis + Hungarian 1-1)"""
 
     VEHICLE_CLASSES = {2, 3, 5, 7}  # Ô tô, Xe máy, Xe buýt, Xe tải
 
@@ -393,41 +355,23 @@ class FusionEngine:
         offset_y_m: float = 0.0,
         invert_radar_x: bool = True,
         yaw_offset_deg: float = 0.0,
-        assoc_mode: str = "mahalanobis"
     ):
         self.hfov_deg = hfov_deg
         self.offset_x_m = offset_x_m
         self.offset_y_m = offset_y_m
         self.invert_radar_x = invert_radar_x
         self.yaw_offset_deg = float(yaw_offset_deg)
-        self.assoc_mlp: Optional[PairwiseAssociationMLP] = PairwiseAssociationMLP.load_default()
         self._mahalanobis_associator = MahalanobisAssociator(
             hfov_deg=hfov_deg,
             offset_x_m=offset_x_m,
             offset_y_m=offset_y_m,
             invert_radar_x=invert_radar_x,
         )
-        self._mlp_associator = MLPAssociator(
-            model=self.assoc_mlp,
-            fallback=self._mahalanobis_associator,
-        )
         self.associator: IAssociator = self._mahalanobis_associator
-        self.assoc_mode = "mahalanobis"
-        self.set_assoc_mode(assoc_mode)
         self._last_assoc_conf: Dict[int, float] = {}
         self._threat_hold: Dict[int, Tuple[str, float]] = {}
         self._angle_hist: Dict[int, Tuple[float, float, float]] = {}
         self._person_rcs_memory: Dict[int, dict] = {}
-
-    def set_assoc_mode(self, mode: str) -> None:
-        """Chuyển đổi trực tiếp giữa 'ai_mlp' (MLPAssociator) và 'mahalanobis' (MahalanobisAssociator)."""
-        want_ai = str(mode).lower() == "ai_mlp"
-        if want_ai and self.assoc_mlp is not None:
-            self.associator = self._mlp_associator
-            self.assoc_mode = "ai_mlp"
-        else:
-            self.associator = self._mahalanobis_associator
-            self.assoc_mode = "mahalanobis"
 
     def get_target_assoc_confidence(self, target_id: int) -> Optional[float]:
         return self._last_assoc_conf.get(target_id)
@@ -681,7 +625,7 @@ class FusionEngine:
                     angular_vel_deg_s=0.0,
                 ))
             else:
-                label = f"{det.class_name} (Chờ radar)"
+                label = f"{det.class_name}"
                 fused_list.append(FusedObject(
                     id=-1,
                     detection=det,
@@ -689,7 +633,7 @@ class FusionEngine:
                     projected_px=None,
                     is_associated=False,
                     threat_level="SAFE",
-                    threat_color_bgr=(140, 140, 140), # Xám trung tính
+                    threat_color_bgr=(60, 200, 60), # Xanh bám khung YOLO liên tục ngay cả khi radar nhiễu
                     display_label=label,
                     sensor_mode="CAMERA_ONLY",
                     angular_vel_deg_s=0.0,
@@ -812,7 +756,8 @@ def draw_fused_annotations(
     fused_objects: List[FusedObject],
     selected_target_id: Optional[int] = None,
     camera_degraded: bool = False,
-    calibration_overlay: bool = False
+    calibration_overlay: bool = False,
+    show_camera_only: bool = True,
 ) -> np.ndarray:
     """
     Vẽ khung chữ nhật nhận diện và nhãn thông số lên khung hình camera.
@@ -848,11 +793,8 @@ def draw_fused_annotations(
             proj_x = int(max(10, min(fw - 10, round(obj.projected_px))))
             cy = int(fh * 0.56)
             color = obj.threat_color_bgr
-            # Vẽ trục định vị Radar dự phòng khi tầm nhìn camera suy giảm
-            for yy in range(int(fh * 0.28), int(fh * 0.84), 16):
-                cv2.line(out, (proj_x, yy), (proj_x, min(int(fh * 0.84), yy + 9)), color, 2)
-            cv2.circle(out, (proj_x, cy), 14, color, 2)
-            cv2.circle(out, (proj_x, cy), 5, color, -1)
+            cv2.circle(out, (proj_x, cy), 12, color, 2)
+            cv2.circle(out, (proj_x, cy), 4, color, -1)
             fallback_lbl = f"Radar #{obj.id}: {obj.radar_target.distance:.1f} m (Dự phòng)"
             if _TTF_FONT is not None:
                 try:
@@ -869,6 +811,9 @@ def draw_fused_annotations(
                     cv2.putText(out, fallback_lbl, (max(8, proj_x - 80), max(24, cy - 22)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
             else:
                 cv2.putText(out, fallback_lbl, (max(8, proj_x - 80), max(24, cy - 22)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+            continue
+
+        if not show_camera_only and getattr(obj, "sensor_mode", "") == "CAMERA_ONLY":
             continue
 
         x1, y1, x2, y2 = det.as_xyxy()

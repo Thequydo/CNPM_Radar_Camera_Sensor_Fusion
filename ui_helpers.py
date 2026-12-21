@@ -12,7 +12,7 @@ from typing import Optional
 
 from PyQt6.QtWidgets import (
     QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QMessageBox, QDialog
+    QMessageBox, QDialog, QApplication
 )
 from PyQt6.QtGui import (
     QImage, QPixmap, QFont, QColor, QIcon, QPainter, QPen,
@@ -61,27 +61,68 @@ def apply_dark_titlebar(window):
     except Exception:
         pass
 
+def _find_icon_path(filename: str = "radar_icon.ico") -> Optional[str]:
+    search_dirs = []
+    if hasattr(sys, "_MEIPASS"):
+        search_dirs.append(getattr(sys, "_MEIPASS"))
+    if getattr(sys, "frozen", False):
+        search_dirs.append(os.path.dirname(os.path.abspath(sys.executable)))
+    search_dirs.append(os.path.dirname(os.path.abspath(__file__)))
+    for base_dir in search_dirs:
+        p = os.path.join(base_dir, filename)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def apply_win32_window_icon(window):
+    """Gắn trực tiếp icon Win32 (ICON_BIG/ICON_SMALL) vào HWND để Taskbar luôn giữ đúng logo."""
+    if sys.platform != "win32" or window is None:
+        return
+    try:
+        hwnd = int(window.winId())
+        ico_path = _find_icon_path("radar_icon.ico")
+        if ico_path:
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            WM_SETICON = 0x0080
+            h_big = ctypes.windll.user32.LoadImageW(0, ico_path, IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
+            h_small = ctypes.windll.user32.LoadImageW(0, ico_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+            if h_big:
+                ctypes.windll.user32.SendMessageW(hwnd, WM_SETICON, 1, h_big)
+            if h_small:
+                ctypes.windll.user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
+            if h_big or h_small:
+                window._win32_hicons = (h_big, h_small)
+    except Exception:
+        pass
+
+
 def ensure_window_resizable(window):
     """
     Đảm bảo cửa sổ có đầy đủ quyền phóng to (Maximize / Fullscreen),
-    thu nhỏ (Minimize) và viền kéo giãn kích thước (ThickFrame / Resize) trên Windows.
-    Khắc phục triệt để lỗi Qt vô hiệu hóa nút Maximize khi dùng QStackedWidget hoặc setFixedSize.
+    thu nhỏ (Minimize) và viền kéo giãn kích thước (ThickFrame / Resize) trên Windows
+    mà không làm mất icon trên Taskbar do hủy tạo lại HWND.
     """
     try:
-        window.setWindowFlags(
-            window.windowFlags()
-            | Qt.WindowType.WindowMaximizeButtonHint
-            | Qt.WindowType.WindowMinimizeButtonHint
-        )
+        needed = Qt.WindowType.WindowMaximizeButtonHint | Qt.WindowType.WindowMinimizeButtonHint
+        cur_flags = window.windowFlags()
+        if (cur_flags & needed) != needed:
+            window.setWindowFlags(cur_flags | needed)
+            app = QApplication.instance()
+            if app is not None and not app.windowIcon().isNull():
+                window.setWindowIcon(app.windowIcon())
         if sys.platform == "win32":
             hwnd = int(window.winId())
             GWL_STYLE = -16
             WS_MAXIMIZEBOX = 0x00010000
             WS_THICKFRAME = 0x00040000
             style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_STYLE)
-            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_STYLE, style | WS_MAXIMIZEBOX | WS_THICKFRAME)
-            SWP_FLAGS = 0x0002 | 0x0001 | 0x0004 | 0x0020  # NOMOVE | NOSIZE | NOZORDER | FRAMECHANGED
-            ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS)
+            if (style & (WS_MAXIMIZEBOX | WS_THICKFRAME)) != (WS_MAXIMIZEBOX | WS_THICKFRAME):
+                ctypes.windll.user32.SetWindowLongW(hwnd, GWL_STYLE, style | WS_MAXIMIZEBOX | WS_THICKFRAME)
+                SWP_FLAGS = 0x0002 | 0x0001 | 0x0004 | 0x0020  # NOMOVE | NOSIZE | NOZORDER | FRAMECHANGED
+                ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS)
+            apply_win32_window_icon(window)
     except Exception:
         pass
 

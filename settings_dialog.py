@@ -235,6 +235,7 @@ class SettingsDialog(QDialog):
         self.user_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.user_table.setHorizontalHeaderLabels(["ID", "Tên đăng nhập", "Họ và tên", "Vai trò (Role)"])
         self.user_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.user_table.verticalHeader().setVisible(False)
         t3_layout.addWidget(self.user_table)
         tabs.addTab(tab_users, "Quản lý Người dùng")
 

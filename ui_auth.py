@@ -828,12 +828,23 @@ class AuthPagesMixin:
         """Cập nhật huy hiệu trạng thái CSDL trên thanh tiêu đề (MySQL / SQLite)."""
         if not hasattr(self, 'db_status_label') or not isinstance(db_info, dict):
             return
-        if db_info.get("is_mysql"):
+        is_mysql = bool(db_info.get("is_mysql"))
+        if is_mysql:
             self.db_status_label.setText(f"<font color='#10B981'>●</font> CSDL: MySQL ({db_info.get('mysql_database')})")
             self.db_status_label.setToolTip(f"Đang kết nối CSDL MySQL tại {db_info.get('mysql_host')}:{db_info.get('mysql_port')}")
         else:
             self.db_status_label.setText("<font color='#F59E0B'>●</font> CSDL: SQLite Cục bộ")
             self.db_status_label.setToolTip("MySQL chưa kết nối - Bật XAMPP (Port 3306) để chuyển sang MySQL")
+        prev_backend = getattr(self, '_last_is_mysql', None)
+        self._last_is_mysql = is_mysql
+        if (
+            prev_backend is not None
+            and prev_backend != is_mysql
+            and getattr(self, 'user_session', None) is not None
+            and hasattr(self, 'stack')
+            and self.stack.currentIndex() == 1
+        ):
+            self._refresh_incident_table()
 
     def _check_db_health_async(self):
         """Khởi chạy kiểm tra kết nối MySQL ở luồng nền nếu chưa có luồng nào đang chạy."""

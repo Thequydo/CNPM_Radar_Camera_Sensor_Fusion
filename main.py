@@ -12,7 +12,7 @@ import ctypes
 import multiprocessing
 
 from PyQt6.QtWidgets import QApplication, QMainWindow, QWidget, QStackedWidget, QDialog
-from PyQt6.QtGui import QFont, QIcon
+from PyQt6.QtGui import QFont, QIcon, QPixmap
 from PyQt6.QtCore import Qt, QEvent, QTimer
 
 from config import LOGS_DIR, config_manager
@@ -22,13 +22,38 @@ from sound_worker import SoundWorker
 from async_logger import AsyncLogWorker
 from login_dialog import FirstRunSetupDialog
 from ui_theme import DARK_STYLE, global_excepthook
-from ui_helpers import apply_dark_titlebar, ensure_window_resizable
+from ui_helpers import apply_dark_titlebar, ensure_window_resizable, apply_win32_window_icon
 from ui_auth import AuthPagesMixin
 from ui_dashboard_tabs import DashboardTabsMixin
 from ui_monitoring import MonitoringMixin
 from ui_audit_settings import AuditSettingsMixin
 
 sys.excepthook = global_excepthook
+
+
+def _load_app_icon() -> QIcon:
+    """Nạp icon ứng dụng đa kích thước (ưu tiên radar_icon.ico, dự phòng radar_icon.png)."""
+    search_dirs = []
+    if hasattr(sys, "_MEIPASS"):
+        search_dirs.append(getattr(sys, "_MEIPASS"))
+    if getattr(sys, "frozen", False):
+        search_dirs.append(os.path.dirname(os.path.abspath(sys.executable)))
+    search_dirs.append(os.path.dirname(os.path.abspath(__file__)))
+    for base_dir in search_dirs:
+        ico_path = os.path.join(base_dir, "radar_icon.ico")
+        if os.path.exists(ico_path):
+            ic = QIcon(ico_path)
+            if not ic.isNull():
+                return ic
+        png_path = os.path.join(base_dir, "radar_icon.png")
+        if os.path.exists(png_path):
+            pix = QPixmap(png_path)
+            if not pix.isNull():
+                ic = QIcon()
+                for sz in (16, 24, 32, 48, 64, 128, 256):
+                    ic.addPixmap(pix.scaled(sz, sz, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                return ic
+    return QIcon()
 
 
 class MainWindow(
@@ -45,12 +70,9 @@ class MainWindow(
         self.setStyleSheet(DARK_STYLE)
 
         # Nạp icon chương trình
-        base_dir = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
-        icon_path = os.path.join(base_dir, "radar_icon.ico")
-        if not os.path.exists(icon_path):
-            icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "radar_icon.ico")
-        if os.path.exists(icon_path):
-            self.setWindowIcon(QIcon(icon_path))
+        app_icon = _load_app_icon()
+        if not app_icon.isNull():
+            self.setWindowIcon(app_icon)
 
         # Dữ liệu nội bộ
         self.user_session = None
@@ -130,6 +152,7 @@ class MainWindow(
         self.stack.setCurrentIndex(0)
         apply_dark_titlebar(self)
         ensure_window_resizable(self)
+        apply_win32_window_icon(self)
 
         # Khởi tạo luồng xử lý phần cứng
         self._init_workers()
@@ -138,6 +161,7 @@ class MainWindow(
         super().showEvent(event)
         apply_dark_titlebar(self)
         ensure_window_resizable(self)
+        apply_win32_window_icon(self)
         # Kiểm tra thiết lập lần đầu nếu chưa có tài khoản nào (Giai đoạn 7)
         if not database.has_any_users():
             dlg = FirstRunSetupDialog(self)
@@ -220,6 +244,9 @@ def main():
             pass
 
     app = QApplication(sys.argv)
+    app_icon = _load_app_icon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
     
     # Nạp font chuẩn Segoe UI hỗ trợ tiếng Việt sắc nét, chống răng cưa
     font = QFont("Segoe UI", 10)

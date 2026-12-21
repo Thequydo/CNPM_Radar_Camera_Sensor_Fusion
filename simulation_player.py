@@ -15,15 +15,33 @@ import cv2
 import numpy as np
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from detector_worker import Detection
 from radar_parser import RadarTarget
+
+
+CALIBRATED_COLUMNS = frozenset((
+    "frame_index", "bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2", "radar_u", "class_name",
+))
+
+
+class CalibratedReplayTarget(RadarTarget):
+    """Một mục tiêu radar đã ghép với khung ảnh theo hiệu chuẩn của bộ dữ liệu."""
+
+    def __init__(self, *, detection: Detection, projected_px: float, in_ego_path: bool = True, **target):
+        super().__init__(**target)
+        self.detection = detection
+        self.projected_px = projected_px
+        self.in_ego_path = in_ego_path
 
 
 class SimulationPlayer(QThread):
     """Luồng phát lại đồng bộ dữ liệu Camera và Radar đã ghi trước"""
     frame_ready = pyqtSignal(np.ndarray)
+    calibrated_frame_ready = pyqtSignal(np.ndarray, list)
     targets_ready = pyqtSignal(list)       # Danh sách RadarTarget tại khung thời gian tương ứng
     raw_status_ready = pyqtSignal(list)    # Cập nhật bảng Gỡ lỗi Radar (nếu đang bật)
     status_changed = pyqtSignal(str, bool)
+    loop_restarted = pyqtSignal()
 
     def __init__(
         self,
@@ -42,15 +60,29 @@ class SimulationPlayer(QThread):
         self.is_running = False
         self.radar_timeline: Dict[int, List[RadarTarget]] = {}
         self.cap = None
+        self.calibrated_replay = False
+        self.video_estimate = False
 
     def set_paths(self, video_path: str, radar_csv_path: str = "", start_sec: float = 0.0):
         self.video_path = video_path or ""
         self.radar_csv_path = radar_csv_path or ""
         self.start_sec = max(0.0, float(start_sec))
+        self.calibrated_replay = False
+        self.video_estimate = False
+        if self.radar_csv_path and os.path.isfile(self.radar_csv_path):
+            try:
+                with open(self.radar_csv_path, encoding="utf-8-sig", newline="") as source:
+                    fields = next(csv.reader(source), ())
+                    self.calibrated_replay = CALIBRATED_COLUMNS.issubset(fields)
+                    self.video_estimate = self.calibrated_replay and bool({"tad_video_estimate", "nexar_video_estimate"}.intersection(fields))
+            except (OSError, UnicodeError, csv.Error):
+                pass
 
     def load_radar_csv(self, csv_path: str, fps_override: float = None):
         """Nạp dữ liệu Radar CSV và nhóm theo mốc thời gian làm tròn t_ms"""
         self.radar_timeline.clear()
+        self.calibrated_replay = False
+        self.video_estimate = False
         if not csv_path or not os.path.exists(csv_path):
             return
 
@@ -60,6 +92,9 @@ class SimulationPlayer(QThread):
         try:
             with open(csv_path, mode="r", encoding="utf-8-sig") as f:
                 reader = csv.DictReader(f)
+                fields = reader.fieldnames or ()
+                self.calibrated_replay = CALIBRATED_COLUMNS.issubset(fields)
+                self.video_estimate = self.calibrated_replay and bool({"tad_video_estimate", "nexar_video_estimate"}.intersection(fields))
                 for row in reader:
                     t_ms = int(float(row.get("t_ms", 0)))
                     frame_idx = int(round(t_ms / (1000.0 / eff_fps)))
@@ -69,20 +104,40 @@ class SimulationPlayer(QThread):
                     ym = float(row.get("y_m", 0.0))
                     speed = float(row.get("speed_kmh", 0.0))
 
-                    # Đánh dấu age_frames=5 để AlertStateMachine xác nhận bám vết ổn định
-                    target = RadarTarget(
-                        target_id=tid,
-                        x_m=xm,
-                        y_m=ym,
-                        speed_kmh=speed,
-                        valid=True,
-                        age_frames=5,
-                    )
+                    # Dữ liệu phát lại đã có ID theo dõi từ nguồn ghi.
+                    attributes = dict(target_id=tid, x_m=xm, y_m=ym, speed_kmh=speed, age_frames=5)
+                    if self.calibrated_replay:
+                        frame_idx = int(row["frame_index"])
+                        bx1 = float(row["bbox_x1"])
+                        by1 = float(row["bbox_y1"])
+                        bx2 = float(row["bbox_x2"])
+                        by2 = float(row["bbox_y2"])
+                        cls_name = (row.get("class_name") or "").strip()
+                        if bx2 > bx1 and by2 > by1 and cls_name and cls_name.upper() != "RADAR_ONLY":
+                            detection = Detection(
+                                bx1, by1, bx2, by2,
+                                confidence=1.0, class_id=-1, class_name=cls_name, track_id=tid,
+                            )
+                        else:
+                            detection = None
+                        target = CalibratedReplayTarget(
+                            detection=detection,
+                            projected_px=float(row["radar_u"]),
+                            in_ego_path=(
+                                row.get("nexar_video_estimate") != "1"
+                                or row.get("nexar_path_overlap") != "0"
+                            ),
+                            **attributes,
+                        )
+                    else:
+                        target = RadarTarget(**attributes)
 
                     if frame_idx not in self.radar_timeline:
                         self.radar_timeline[frame_idx] = []
                     self.radar_timeline[frame_idx].append(target)
         except Exception as e:
+            if self.calibrated_replay:
+                self.radar_timeline.clear()
             print(f"[CẢNH BÁO] Không thể đọc tệp Radar CSV mô phỏng: {e}")
 
     def stop(self):
@@ -111,6 +166,12 @@ class SimulationPlayer(QThread):
                 total_frames = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
 
         self.load_radar_csv(self.radar_csv_path, fps_override=eff_fps)
+        if self.calibrated_replay and (not has_video or not self.radar_timeline):
+            self.status_changed.emit("Không đọc được video hoặc mục tiêu từ CSV đã hiệu chuẩn", False)
+            self.is_running = False
+            if self.cap is not None:
+                self.cap.release()
+            return
 
         start_frame = 0
         if has_video and self.start_sec > 0.0 and total_frames > 0:
@@ -139,6 +200,7 @@ class SimulationPlayer(QThread):
                         frame_idx = start_frame
                         last_valid_targets = []
                         last_valid_frame_idx = -1000
+                        self.loop_restarted.emit()
                         ret, frame = self.cap.read()
                     else:
                         break
@@ -154,6 +216,7 @@ class SimulationPlayer(QThread):
                 last_valid_frame_idx = frame_idx
             elif (
                 has_video
+                and not self.calibrated_replay
                 and self.radar_timeline
                 and frame_idx <= max_timeline_frame
                 and last_valid_targets
@@ -171,11 +234,14 @@ class SimulationPlayer(QThread):
                     )
                     for t in last_valid_targets
                 ]
-            elif not has_video and not targets and not self.radar_timeline:
+            elif not has_video and not self.calibrated_replay and not targets and not self.radar_timeline:
                 targets = self._synthesize_radar_targets(frame_idx)
 
-            self.frame_ready.emit(frame)
-            self.targets_ready.emit(targets)
+            if self.calibrated_replay:
+                self.calibrated_frame_ready.emit(frame, targets)
+            else:
+                self.frame_ready.emit(frame)
+                self.targets_ready.emit(targets)
             self.raw_status_ready.emit([{"target": t, "status": "được giữ"} for t in targets[:3]])
 
             frame_idx += 1

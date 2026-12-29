@@ -262,6 +262,8 @@ class RadarTarget:
         self.resolution = int(resolution)
         self.valid = bool(valid)
         self.age_frames = int(hits)
+        # Kalman vẫn giữ ID khi mất mẫu, nhưng vị trí dự đoán không phải phép đo mới.
+        self.missed_frames = int(kwargs.get("missed_frames", kwargs.get("missed", 0)))
 
         # Khoảng cách Euclid (m) và góc phương vị (độ, âm = trái, dương = phải)
         self.distance_m = math.hypot(self.x_m, self.y_m) if self.valid or (self.x_m != 0 or self.y_m != 0) else 0.0
@@ -1114,6 +1116,7 @@ class RadarTracker:
                 closing_speed_mps=tr.closing_speed_mps,
                 ttc_sec=ttc,
                 age_frames=tr.age_frames,
+                missed_frames=tr.missed_frames,
                 min_closing_speed_mps=self.min_closing_speed_mps,
             )
             confirmed_targets.append(out_target)
@@ -1333,13 +1336,14 @@ class RadarPipeline:
             return []
 
         # 2b. Tự động học nền thích nghi cho vật tĩnh đứng yên liên tục >= 8s (không cần bấm nút)
-        if bool(self.cfg.get("auto_background_enabled", True)):
+        keep_static = bool(self.cfg.get("keep_static_targets", True))
+        if not keep_static and bool(self.cfg.get("auto_background_enabled", False)):
             self.background.update_auto_background(in_range, now=now)
 
         # 3. Loại bỏ các mục tiêu trùng với nền tĩnh trước khi đưa vào Tracker
         # Nền tĩnh chỉ áp dụng khi background.json tồn tại và có điểm
         foreground: List[RadarTarget] = []
-        has_bg_points = (len(self.background.points) > 0)
+        has_bg_points = not keep_static and bool(self.background.points)
         for t in in_range:
             if has_bg_points and self.background.is_background(t):
                 rej_background += 1
@@ -1377,7 +1381,7 @@ class RadarPipeline:
             rej_background=rej_background,
             pending_confirm=pending_confirm,
             live_tracks=len(tracked),
-            bg_points_count=len(self.background.points),
+            bg_points_count=len(self.background.points) if has_bg_points else 0,
             proximity_warning=prox_warn,
             timestamp=now,
         )
@@ -1416,7 +1420,7 @@ try:
         Luồng nền QThread đọc dữ liệu Radar liên tục và phát tín hiệu về MainWindow.
         Hỗ trợ tự động kết nối lại có giới hạn khi rút/lỏng cáp COM (Mục 3.2).
         """
-        targets_ready = pyqtSignal(list)       # Phát danh sách List[RadarTarget]
+        targets_ready = pyqtSignal(list, float)  # Mẫu và thời điểm nhận, trước hàng đợi Qt
         raw_status_ready = pyqtSignal(list)    # Phát danh sách trạng thái mục tiêu thô (Debug Mode)
         status_changed = pyqtSignal(str, bool) # (Thông điệp trạng thái, là_đã_kết_nối)
 
@@ -1495,7 +1499,7 @@ try:
                     RadarTarget(2, t2_x, t2_y, speed_kmh=0.0, valid=True, resolution=300),
                 ]
                 tracked = self.pipeline.process_raw_targets(raw_list, timestamp=sim_time)
-                self.targets_ready.emit(tracked)
+                self.targets_ready.emit(tracked, time.monotonic())
                 self.raw_status_ready.emit(self.pipeline.last_raw_status)
                 time.sleep(dt)
 
@@ -1560,7 +1564,7 @@ try:
                     now = time.monotonic()
                     batches = self.pipeline.process_bytes(data, timestamp=now)
                     for tracked_targets in batches:
-                        self.targets_ready.emit(tracked_targets)
+                        self.targets_ready.emit(tracked_targets, now)
                         self.raw_status_ready.emit(self.pipeline.last_raw_status)
 
                 except Exception:
@@ -1571,7 +1575,7 @@ try:
                     except Exception:
                         pass
                     self.serial_conn = None
-                    self.targets_ready.emit([])
+                    self.targets_ready.emit([], 0.0)
                     self.status_changed.emit(f"Mất kết nối ({self.port})", False)
 
 except ImportError:

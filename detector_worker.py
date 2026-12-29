@@ -153,6 +153,7 @@ class Detection:
     class_id: int
     class_name: str
     track_id: int = -1
+    missed_frames: int = 0
 
     @property
     def cx(self) -> float:
@@ -224,9 +225,9 @@ def suppress_duplicate_and_nested_detections(
             if aspect > 11.0:
                 continue
             area_frac = (bw * bh) / frame_area
-            if d.class_id not in CORE_TRAFFIC_CLASS_IDS and area_frac > 0.72:
+            if d.class_id not in CORE_TRAFFIC_CLASS_IDS and area_frac > 0.72 and d.confidence < 0.55:
                 continue
-            if is_custom_vocab and d.class_name in _SMALL_HANDHELD_NAMES and area_frac > 0.28:
+            if is_custom_vocab and d.class_name in _SMALL_HANDHELD_NAMES and area_frac > 0.28 and d.confidence < 0.65:
                 continue
         valid.append(d)
 
@@ -1214,6 +1215,7 @@ class DetectionTracker:
                         class_id=tr.class_id,
                         class_name=tr.class_name,
                         track_id=tid,
+                        missed_frames=tr.missed,
                     ))
             return out
 
@@ -1223,7 +1225,7 @@ class DetectorWorker(QThread):
     Luồng chạy nhận diện đối tượng ngầm, nhận khung hình qua push_frame.
     Chỉ xử lý khung hình mới nhất, tự động hủy bỏ khung hình cũ khi quá tải.
     """
-    detections_ready = pyqtSignal(list, np.ndarray, float)  # (detections, frame, latency_ms)
+    detections_ready = pyqtSignal(list, np.ndarray, float, float)  # detections, frame, latency_ms, frame_ts
 
     def __init__(
         self,
@@ -1323,4 +1325,4 @@ class DetectorWorker(QThread):
                     raw_detections, latency_ms = self.detector.detect(frame_to_process)
                 tracked = self.tracker.update(raw_detections, frame_to_process.shape[:2])
                 self.last_frame_ts = frame_ts if frame_ts > 0.0 else time.monotonic()
-                self.detections_ready.emit(tracked, frame_to_process, latency_ms)
+                self.detections_ready.emit(tracked, frame_to_process, latency_ms, self.last_frame_ts)

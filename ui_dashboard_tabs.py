@@ -762,6 +762,8 @@ class DashboardTabsMixin:
             if bg_pts_count > 0
             else "Điểm nền đang áp dụng: 0 điểm (không lọc nền tĩnh; hãy hiệu chuẩn khi khu vực quan sát trống)."
         )
+        if config_manager.get("keep_static_targets", True):
+            bg_info_txt = "Đang giữ mục tiêu đứng yên. Các điểm nền đã lưu được bỏ qua."
         self.lbl_calib_info = QLabel(bg_info_txt)
         self.lbl_calib_info.setStyleSheet("color: #94A3B8; font-size: 12px; font-style: italic;")
         gl_bg.addWidget(self.lbl_calib_info)
@@ -772,8 +774,8 @@ class DashboardTabsMixin:
         perf_layout = QVBoxLayout(grp_perf)
         perf_layout.setContentsMargins(12, 16, 12, 12)
         self.lbl_perf_diag = QLabel(
-            "• Mô hình nhận diện hình ảnh: YOLOv8n (ONNX / OpenCV DNN — mở rộng toàn diện 80 lớp COCO)<br>"
-            "• Thời gian xử lý YOLOv8n trung bình: ~15 - 28 ms/khung hình<br>"
+            "• Nhận diện bằng mô hình YOLO đã chọn trong cài đặt<br>"
+            "• Độ sâu tương đối hỗ trợ phát hiện vùng vật cản chưa rõ loại<br>"
             "• Thuật toán theo vết: DetectionTracker (Kalman Filter + Hungarian Algorithm)<br>"
             "• Ghép cặp Radar–Camera: Chiếu phối cảnh lỗ kim + Mahalanobis + Hungarian 1-1 + Vật cản Radar độc lập"
         )
@@ -953,6 +955,11 @@ class DashboardTabsMixin:
         )
         self.check_cfg_all_obstacles.setChecked(bool(cfg_obs.get("detect_all_obstacles", True)))
         obs_layout.addWidget(self.check_cfg_all_obstacles)
+        self.check_cfg_static = QCheckBox("Giữ mục tiêu đứng yên (bỏ qua bộ lọc nền radar)")
+        self.check_cfg_static.setChecked(bool(cfg_obs.get("keep_static_targets", True)))
+        self.check_cfg_static.setToolTip(
+            "Giữ cả người đứng yên. Bật nhận diện mở rộng và độ sâu để tìm thêm vật chưa rõ loại.")
+        obs_layout.addWidget(self.check_cfg_static)
 
         self.check_cfg_radar_only_obs = QCheckBox(
             "Hiển thị vật cản Radar độc lập khi Camera không thấy (tắt để chạy chế độ Camera-first chống nhiễu)"

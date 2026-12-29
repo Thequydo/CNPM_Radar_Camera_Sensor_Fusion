@@ -57,7 +57,9 @@ def format_speed_status(speed_kmh: float, closing_speed_mps: Optional[float] = N
     c_mps = float(closing_speed_mps) if closing_speed_mps is not None else None
 
     if c_mps is not None:
-        if abs(c_mps) < 0.3 or mag_kmh < 0.5:
+        if mag_kmh < 0.5 or abs(mag_kmh - abs(c_mps) * 3.6) > 0.5:
+            mag_kmh = abs(c_mps) * 3.6
+        if abs(c_mps) < 0.3:
             return "Đứng yên"
         elif c_mps >= 0.3:
             return f"Tiến lại gần {mag_kmh:.1f} km/h"
@@ -138,6 +140,8 @@ DEFAULT_CONFIG = {
     "detector_conf_threshold": 0.5,
     "detector_iou_threshold": 0.45,
     "detect_all_obstacles": True,
+    "keep_static_targets": True,
+    "auto_background_enabled": False,
     "show_radar_only_obstacles": False,
     "use_gpu": True,
     "gpu_device_id": 0,

@@ -589,6 +589,14 @@ class FusionEngine:
         self._person_rcs_memory: Dict[int, dict] = {}
         self._radar_assoc_history: Dict[int, dict] = {}
 
+    def reset_tracking(self):
+        """Xóa liên kết giữa hai phiên đo hoặc sau khi radar mất tín hiệu."""
+        self._radar_assoc_history.clear()
+        self._person_rcs_memory.clear()
+        self._threat_hold.clear()
+        self._angle_hist.clear()
+        self._last_assoc_conf.clear()
+
     def get_target_assoc_confidence(self, target_id: int) -> Optional[float]:
         return self._last_assoc_conf.get(target_id)
 
@@ -678,7 +686,8 @@ class FusionEngine:
             del self._radar_assoc_history[k]
 
         # 1. Kiểm soát thời hạn dữ liệu Radar (loại bỏ mục tiêu quá cũ -> chuyển Camera về Chưa đo)
-        effective_radar = list(radar_targets)
+        effective_radar = [r for r in radar_targets
+                           if getattr(r, "valid", True) and not getattr(r, "missed_frames", 0)]
         if effective_radar:
             radar_stale = False
             if radar_ts is not None:
@@ -690,7 +699,7 @@ class FusionEngine:
                 effective_radar = []
 
         # 2. Kiểm soát thời hạn dữ liệu YOLO (loại bỏ khung bao quá cũ -> không ghép với Radar mới)
-        effective_detections = list(detections)
+        effective_detections = [d for d in detections if not getattr(d, "missed_frames", 0)]
         if effective_detections and det_ts is not None:
             if float(det_ts) <= 0.0 or (now - float(det_ts)) > max_det_age_sec:
                 effective_detections = []
@@ -761,6 +770,7 @@ class FusionEngine:
         if n_r > 0 and n_d > 0 and not radar_det_skewed:
             raw_pairs = _hungarian_assign_fusion(cost_mat, max_valid_cost=1e5)
             assigned_det_set = {d for _, d in raw_pairs}
+            unused_radars = set(range(n_r)) - {r for r, _ in raw_pairs}
 
             # Cổng 2A: Kiểm tra mơ hồ hoán vị 2-2 (vd: 2 Người ID 11 và ID 33 cùng phương vị, không có Depth/lịch sử track)
             # Nếu đổi chéo (r1->d2, r2->d1) cho tổng chi phí gần bằng (<= 0.25), lời giải phụ thuộc thứ tự mảng -> TỪ CHỐI cả hai!
@@ -802,6 +812,11 @@ class FusionEngine:
 
                 is_ambiguous = False
                 chosen_cost = float(cost_mat[r_idx, d_idx])
+                # Hai điểm radar cạnh tranh một khung hình. Không lấy thứ tự
+                # đầu vào làm bằng chứng gán cự ly khi chi phí gần như bằng nhau.
+                if any(float(cost_mat[alt, d_idx]) <= chosen_cost + 0.12
+                       for alt in unused_radars):
+                    continue
                 z_d = det_z_rel[d_idx] if d_idx < len(det_z_rel) else None
                 for alt_d in range(n_d):
                     if alt_d == d_idx or alt_d in assigned_det_set:

@@ -63,6 +63,13 @@ class AuditSettingsMixin:
         self.offset_y = float(cfg.get("offset_y_m", DEFAULT_OFFSET_Y))
         self.yaw_offset_deg = float(cfg.get("yaw_offset_deg", 0.0))
         self.detect_all_obstacles = bool(cfg.get("detect_all_obstacles", True))
+        self.keep_static_targets = bool(cfg.get("keep_static_targets", True))
+        if hasattr(self, "radar_worker") and hasattr(self.radar_worker, "pipeline"):
+            self.radar_worker.pipeline.reload_config()
+        if hasattr(self, "lbl_calib_info"):
+            self.lbl_calib_info.setText(
+                "Đang giữ mục tiêu đứng yên. Các điểm nền đã lưu được bỏ qua."
+                if self.keep_static_targets else f"Điểm nền đang áp dụng: {self._get_bg_points_count()} điểm.")
         self.show_radar_only_obstacles = bool(cfg.get("show_radar_only_obstacles", False))
         self.use_gpu = bool(cfg.get("use_gpu", True))
         self.depth_enabled = bool(cfg.get("depth_enabled", True))
@@ -457,6 +464,8 @@ class AuditSettingsMixin:
             self.check_cfg_flip_cam.setChecked(bool(cfg.get("flip_camera_horizontal", False)))
             is_dbg = bool(cfg.get("debug_radar_mode", False))
             self.check_cfg_debug_radar.setChecked(is_dbg)
+            if hasattr(self, "check_cfg_static"):
+                self.check_cfg_static.setChecked(self.keep_static_targets)
             if hasattr(self, "check_cfg_all_obstacles"):
                 self.check_cfg_all_obstacles.setChecked(bool(cfg.get("detect_all_obstacles", True)))
             if hasattr(self, "check_cfg_radar_only_obs"):
@@ -512,6 +521,7 @@ class AuditSettingsMixin:
             "debug_radar_mode": is_dbg,
             "detector_model_path": model_path,
             "detect_all_obstacles": detect_all,
+            "keep_static_targets": self.check_cfg_static.isChecked(),
             "show_radar_only_obstacles": show_radar_obs,
             "use_gpu": use_gpu,
             "depth_enabled": depth_on,
@@ -546,8 +556,6 @@ class AuditSettingsMixin:
             self.camera_worker.set_flip(self.check_cfg_flip_cam.isChecked())
         if hasattr(self, "radar_canvas"):
             self.radar_canvas.set_invert_x(self.check_cfg_invert_radar_x.isChecked())
-        if hasattr(self, "radar_worker") and hasattr(self.radar_worker, "pipeline"):
-            self.radar_worker.pipeline.reload_config()
         if hasattr(self, "alert_state_machine"):
             self.alert_state_machine.reload_config()
         show_info_dialog(self, "Cập nhật Thành Công", "Đã lưu và áp dụng toàn bộ cấu hình mới vào config.json!")

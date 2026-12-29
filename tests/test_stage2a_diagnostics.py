@@ -47,6 +47,7 @@ def test_step_f1_stationary_ghost_calibrated_out(tmp_path):
         "max_angle_deg": 60.0,
         "background_grid_m": 0.10,
         "background_occupancy_ratio": 0.70,
+        "keep_static_targets": False,
         "background_tolerance_m": 0.15,
         "confirm_frames": 3,
     }

@@ -12,8 +12,7 @@ a = Analysis(
         (os.path.join(BASE_DIR, 'radar_icon.png'), '.'),
         (os.path.join(BASE_DIR, 'radar_logo_cyan.png'), '.'),
         (os.path.join(BASE_DIR, 'checkmark.png'), '.'),
-        (os.path.join(BASE_DIR, 'config.json'), '.'),
-        (os.path.join(BASE_DIR, 'background.json'), '.'),
+        # Cấu hình đăng nhập và nền riêng của máy chỉ đọc cạnh EXE.
         (os.path.join(BASE_DIR, 'models'), 'models'),
     ],
     hiddenimports=[

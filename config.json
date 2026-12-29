@@ -1,4 +1,5 @@
 {
+    "keep_static_targets": true,
     "com_port": "COM5",
     "baudrate": 256000,
     "camera_source": 1,

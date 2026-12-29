@@ -229,7 +229,9 @@ class DepthEstimator:
             providers.append("CPUExecutionProvider")
 
             opts = ort.SessionOptions()
-            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            # Trên CPU, fusion LayerNorm của ORT có thể làm hỏng đồ thị FP16.
+            opts.graph_optimization_level = (ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+                                             if len(providers) == 1 else ort.GraphOptimizationLevel.ORT_ENABLE_ALL)
             uses_dml = any(
                 (p == "DmlExecutionProvider" or (isinstance(p, tuple) and p[0] == "DmlExecutionProvider"))
                 for p in providers
@@ -244,7 +246,14 @@ class DepthEstimator:
                 opts.intra_op_num_threads = 4
 
             with ORT_GPU_LOCK:
-                self.session = ort.InferenceSession(self.model_path, sess_options=opts, providers=providers)
+                try:
+                    self.session = ort.InferenceSession(self.model_path, sess_options=opts, providers=providers)
+                except Exception:
+                    if len(providers) == 1:
+                        raise
+                    opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+                    self.session = ort.InferenceSession(self.model_path, sess_options=opts,
+                                                        providers=["CPUExecutionProvider"])
                 self.input_name = self.session.get_inputs()[0].name
                 self.output_name = self.session.get_outputs()[0].name
                 active = self.session.get_providers()

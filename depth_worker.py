@@ -289,7 +289,7 @@ class DepthEstimator:
 
 class DepthWorker(QThread):
     """Luồng nền ước lượng độ sâu ở nhịp ~8 Hz, tự bỏ khung cũ khi bận để không cản trở 30 FPS Camera."""
-    depth_ready = pyqtSignal(np.ndarray, float)  # (depth_map, latency_ms)
+    depth_ready = pyqtSignal(np.ndarray, float, float)  # (depth_map, latency_ms, frame_ts)
 
     def __init__(
         self,
@@ -312,6 +312,8 @@ class DepthWorker(QThread):
         self._lock = threading.Lock()
         self._infer_lock = threading.Lock()
         self._latest_frame: Optional[np.ndarray] = None
+        self._latest_frame_ts: float = 0.0
+        self.last_frame_ts: float = 0.0
         self._new_frame_event = threading.Event()
         self._last_run_t = 0.0
 
@@ -326,11 +328,13 @@ class DepthWorker(QThread):
         with self._infer_lock:
             self.estimator.set_use_gpu(enabled)
 
-    def push_frame(self, frame: np.ndarray) -> None:
+    def push_frame(self, frame: np.ndarray, frame_ts: Optional[float] = None) -> None:
         if not self.enabled or not self.estimator.is_ready:
             return
+        ts = float(frame_ts) if frame_ts is not None else time.monotonic()
         with self._lock:
             self._latest_frame = frame
+            self._latest_frame_ts = ts
         self._new_frame_event.set()
 
     def stop(self) -> None:
@@ -356,9 +360,11 @@ class DepthWorker(QThread):
 
             self._new_frame_event.clear()
             frame_to_proc = None
+            frame_ts = 0.0
             with self._lock:
                 if self._latest_frame is not None:
                     frame_to_proc = self._latest_frame
+                    frame_ts = self._latest_frame_ts
                     self._latest_frame = None
 
             if frame_to_proc is not None:
@@ -366,4 +372,5 @@ class DepthWorker(QThread):
                 with self._infer_lock:
                     depth_map, lat_ms = self.estimator.estimate(frame_to_proc)
                 if depth_map is not None:
-                    self.depth_ready.emit(depth_map, lat_ms)
+                    self.last_frame_ts = frame_ts if frame_ts > 0.0 else time.monotonic()
+                    self.depth_ready.emit(depth_map, lat_ms, self.last_frame_ts)

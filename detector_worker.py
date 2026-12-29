@@ -1248,6 +1248,8 @@ class DetectorWorker(QThread):
         self._lock = threading.Lock()
         self._infer_lock = threading.Lock()
         self._latest_frame: Optional[np.ndarray] = None
+        self._latest_frame_ts: float = 0.0
+        self.last_frame_ts: float = 0.0
         self._new_frame_event = threading.Event()
 
     def set_thresholds(self, conf_thresh: float, iou_thresh: float):
@@ -1282,10 +1284,12 @@ class DetectorWorker(QThread):
     def reset_tracker(self):
         self.tracker.reset()
 
-    def push_frame(self, frame: np.ndarray):
+    def push_frame(self, frame: np.ndarray, frame_ts: Optional[float] = None):
         """Đưa khung hình mới vào luồng nhận diện (ghi đè khung hình cũ nếu chưa xử lý xong)"""
+        ts = float(frame_ts) if frame_ts is not None else time.monotonic()
         with self._lock:
             self._latest_frame = frame
+            self._latest_frame_ts = ts
         self._new_frame_event.set()
 
     def stop(self):
@@ -1307,13 +1311,16 @@ class DetectorWorker(QThread):
 
             self._new_frame_event.clear()
             frame_to_process = None
+            frame_ts = 0.0
             with self._lock:
                 if self._latest_frame is not None:
                     frame_to_process = self._latest_frame
+                    frame_ts = self._latest_frame_ts
                     self._latest_frame = None
 
             if frame_to_process is not None:
                 with self._infer_lock:
                     raw_detections, latency_ms = self.detector.detect(frame_to_process)
                 tracked = self.tracker.update(raw_detections, frame_to_process.shape[:2])
+                self.last_frame_ts = frame_ts if frame_ts > 0.0 else time.monotonic()
                 self.detections_ready.emit(tracked, frame_to_process, latency_ms)

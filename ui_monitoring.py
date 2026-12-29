@@ -88,6 +88,8 @@ class MonitoringMixin:
         self.use_gpu = use_gpu
         self.depth_enabled = depth_enabled
         self.current_depth_map = None
+        self.current_depth_ts = 0.0
+        self._last_det_frame_ts = 0.0
         self._depth_latency_ema = 0.0
         self._ai_latency_ema = 0.0
         self._last_gpu_badge_t = 0.0
@@ -130,8 +132,11 @@ class MonitoringMixin:
         self._last_cam_det_t = 0.0
         self.current_detections = []
         self.current_depth_map = None
+        self.current_depth_ts = 0.0
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
+        if hasattr(self, "fusion_engine") and hasattr(self.fusion_engine, "_radar_assoc_history"):
+            self.fusion_engine._radar_assoc_history.clear()
         self._reset_peak_incident_snapshot()
         self._reset_live_incident_state()
 
@@ -484,8 +489,11 @@ class MonitoringMixin:
         self._last_cam_det_t = 0.0
         self.current_detections = []
         self.current_depth_map = None
+        self.current_depth_ts = 0.0
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
+        if hasattr(self, "fusion_engine") and hasattr(self.fusion_engine, "_radar_assoc_history"):
+            self.fusion_engine._radar_assoc_history.clear()
         self._reset_live_incident_state()
         if hasattr(self, "radar_canvas"):
             self.radar_canvas.set_simulation_mode(sim)
@@ -707,8 +715,11 @@ class MonitoringMixin:
         self._last_cam_det_t = 0.0
         self.current_detections = []
         self.current_depth_map = None
+        self.current_depth_ts = 0.0
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
+        if hasattr(self, "fusion_engine") and hasattr(self.fusion_engine, "_radar_assoc_history"):
+            self.fusion_engine._radar_assoc_history.clear()
         if hasattr(self, "radar_canvas"):
             self.radar_canvas.set_primary_alert(AlertSeverity.SAFE, None)
             self.radar_canvas.update_targets([])
@@ -765,8 +776,11 @@ class MonitoringMixin:
         self._last_cam_det_t = 0.0
         self.current_detections = []
         self.current_depth_map = None
+        self.current_depth_ts = 0.0
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
+        if hasattr(self, "fusion_engine") and hasattr(self.fusion_engine, "_radar_assoc_history"):
+            self.fusion_engine._radar_assoc_history.clear()
         self.current_detections = []
         self.current_fused_objects = []
         self.current_frame = None
@@ -1222,9 +1236,10 @@ class MonitoringMixin:
             return "bên PHẢI"
         return "phía TRƯỚC"
 
-    def _on_depth_map_ready(self, depth_map: np.ndarray, latency_ms: float):
-        """Nhận bản đồ độ sâu tương đối mới nhất từ DepthWorker (chỉ dùng phân biệt vật trước – vật sau)."""
+    def _on_depth_map_ready(self, depth_map: np.ndarray, latency_ms: float, frame_ts: float = 0.0):
+        """Nhận bản đồ độ sâu tương đối mới nhất kèm mốc thời gian khung hình từ DepthWorker."""
         self.current_depth_map = depth_map
+        self.current_depth_ts = float(frame_ts) if frame_ts and frame_ts > 0.0 else time.monotonic()
         if latency_ms > 0.0:
             prev = float(getattr(self, "_depth_latency_ema", 0.0))
             self._depth_latency_ema = latency_ms if prev <= 0.0 else (0.25 * latency_ms + 0.75 * prev)
@@ -1603,10 +1618,11 @@ class MonitoringMixin:
         ):
             frame = apply_fog_simulation(frame)
         self.current_frame = frame
+        frame_ts = time.monotonic()
         if hasattr(self, 'depth_worker') and self.depth_worker.isRunning() and getattr(self, 'depth_enabled', True):
-            self.depth_worker.push_frame(frame)
+            self.depth_worker.push_frame(frame, frame_ts)
         if hasattr(self, 'detector_worker') and self.detector_worker.isRunning():
-            self.detector_worker.push_frame(frame)
+            self.detector_worker.push_frame(frame, frame_ts)
             # Chỉ nội suy Optical Flow khi chạy CPU chậm (> 95ms chưa có kết quả YOLO mới),
             # và KHÔNG ghi đè tích lũy vào self.current_detections để tránh trôi/rung khung khi đứng yên trên GPU.
             now_m = time.monotonic()
@@ -1753,13 +1769,15 @@ class MonitoringMixin:
             self._last_vis_check_t = mono_now
             self._cam_vis_state = assess_camera_visibility(frame)
         vis_state = self._cam_vis_state[0]
-        camera_degraded = vis_state == "FOG_BLUR"
+        camera_degraded = vis_state in ("FOG_BLUR", "LOW_LIGHT")
 
         last_rx = getattr(self, "_last_radar_rx_t", 0.0)
         radar_dt = (mono_now - last_rx) if last_rx > 0.0 else 0.0
 
         radar_for_fusion = getattr(self, "_raw_smoothed_targets", None) or self.smoothed_targets or self.current_targets
         use_depth_now = bool(getattr(self, "depth_enabled", True)) and not self._calibrated_replay
+        depth_ts_now = float(getattr(self, "current_depth_ts", 0.0))
+        det_ts_now = float(getattr(self, "_last_det_frame_ts", 0.0)) or float(getattr(self, "_last_det_ready_t", 0.0))
         fused_objects = self.fusion_engine.fuse(
             radar_targets=radar_for_fusion,
             detections=detections,
@@ -1771,6 +1789,8 @@ class MonitoringMixin:
             radar_dt_sec=radar_dt,
             now_ts=mono_now,
             depth_map=self.current_depth_map if use_depth_now else None,
+            depth_ts=depth_ts_now if (use_depth_now and depth_ts_now > 0.0) else None,
+            det_ts=det_ts_now if det_ts_now > 0.0 else None,
         )
         self.current_fused_objects = fused_objects
 
@@ -1893,6 +1913,8 @@ class MonitoringMixin:
         """
         now_m = time.monotonic()
         self._last_det_ready_t = now_m
+        det_src_ts = float(getattr(getattr(self, "detector_worker", None), "last_frame_ts", 0.0) or 0.0)
+        self._last_det_frame_ts = det_src_ts if det_src_ts > 0.0 else now_m
         if latency_ms and latency_ms > 0.0:
             prev_ema = float(getattr(self, "_ai_latency_ema", 0.0))
             self._ai_latency_ema = latency_ms if prev_ema <= 0.0 else (0.25 * latency_ms + 0.75 * prev_ema)

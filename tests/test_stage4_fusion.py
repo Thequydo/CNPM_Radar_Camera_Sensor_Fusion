@@ -353,39 +353,53 @@ def test_camera_first_demo_scenario_person_book_and_ghost_rejection():
     """
     Kiểm chứng trọn bộ kịch bản Camera-first:
     1) Đứng trước camera -> Người 2.0 m
-    2) Đưa sách ra phía trước -> Sách 1.0 m (ưu tiên tiền cảnh)
-    3) Đưa sách sát camera -> Sách 0.4 m
-    4) Cất sách đi -> Người 2.0 m
-    5) Radar bắt mục tiêu nhiễu / ngoài khung hình không khớp Camera -> không vẽ khung nét đứt khi show_radar_only_obstacles=False.
+    2) Đưa sách ra phía trước nhưng Radar vẫn đo 2.0 m -> KHÔNG gán nhầm 2.0 m cho Sách (giữ Người 2.0 m, Sách · Chưa đo)
+    3) Radar tụt cự ly xuống 1.0 m -> Sách 1.0 m
+    4) Đưa sách sát camera 0.4 m -> Sách 0.4 m
+    5) Cất sách đi -> Người 2.0 m
+    6) Radar bắt mục tiêu nhiễu / ngoài khung hình không khớp Camera -> không vẽ khung nét đứt khi show_radar_only_obstacles=False.
     """
     engine = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
     frame_shape = (720, 1280)
     person_det = Detection(x1=460.0, y1=100.0, x2=820.0, y2=690.0, confidence=0.92, class_id=0, class_name="Người")
-    book_det = Detection(x1=550.0, y1=260.0, x2=730.0, y2=480.0, confidence=0.72, class_id=28, class_name="Sách")
+    book_det = Detection(x1=550.0, y1=260.0, x2=730.0, y2=480.0, confidence=0.72, class_id=73, class_name="Sách")
+    dmap_front = np.full((224, 224), 10.0, dtype=np.float32)
+    dmap_front[80:150, 95:130] = 24.0
 
     # Bước 1: Đứng 2.0 m
     r1 = TrackedTarget(target_id=1, x_m=0.0, y_m=2.0, speed_kmh=0.0, valid=True, closing_speed_mps=0.0, ttc_sec=None, age_frames=6)
-    f1 = [f for f in engine.fuse([r1], [person_det], frame_shape) if f.is_associated]
+    f1 = [f for f in engine.fuse([r1], [person_det], frame_shape, now_ts=10.0) if f.is_associated]
     assert len(f1) == 1 and f1[0].detection.class_name == "Người" and "2.0 m" in f1[0].display_label
 
-    # Bước 2: Đưa sách ra phía trước 1.0 m
+    # Bước 2a: Đưa sách ra nhưng Radar VẪN báo 2.0 m (cả khi có Depth lẫn không có Depth) -> KHÔNG cướp 2.0 m từ Người!
+    f2_same_d = engine.fuse([r1], [person_det, book_det], frame_shape, now_ts=10.2, depth_map=dmap_front, depth_ts=10.18, det_ts=10.19)
+    assoc_same = [f for f in f2_same_d if f.is_associated]
+    cam_same = [f for f in f2_same_d if f.sensor_mode == "CAMERA_ONLY"]
+    assert len(assoc_same) == 1 and assoc_same[0].detection.class_name == "Người" and "2.0 m" in assoc_same[0].display_label
+    assert len(cam_same) == 1 and cam_same[0].detection.class_name == "Sách" and "Chưa đo" in cam_same[0].display_label
+
+    f2_nodmap = engine.fuse([r1], [person_det, book_det], frame_shape, now_ts=10.3, depth_map=None)
+    assoc_nod = [f for f in f2_nodmap if f.is_associated]
+    assert len(assoc_nod) == 1 and assoc_nod[0].detection.class_name == "Người" and "2.0 m" in assoc_nod[0].display_label
+
+    # Bước 2b: Radar thực sự tụt xuống 1.0 m (có bằng chứng vật lý đổi mục tiêu gần hơn) -> Sách 1.0 m
     r2 = TrackedTarget(target_id=1, x_m=0.0, y_m=1.0, speed_kmh=-1.5, valid=True, closing_speed_mps=0.4, ttc_sec=2.5, age_frames=8)
-    f2 = [f for f in engine.fuse([r2], [person_det, book_det], frame_shape) if f.is_associated]
+    f2 = [f for f in engine.fuse([r2], [person_det, book_det], frame_shape, now_ts=10.5, depth_map=dmap_front, depth_ts=10.48, det_ts=10.49) if f.is_associated]
     assert len(f2) == 1 and f2[0].detection.class_name == "Sách" and "1.0 m" in f2[0].display_label
 
     # Bước 3: Đưa sách sát camera 0.4 m
     r3 = TrackedTarget(target_id=1, x_m=0.0, y_m=0.4, speed_kmh=-1.8, valid=True, closing_speed_mps=0.5, ttc_sec=0.8, age_frames=10)
-    f3 = [f for f in engine.fuse([r3], [person_det, book_det], frame_shape) if f.is_associated]
+    f3 = [f for f in engine.fuse([r3], [person_det, book_det], frame_shape, now_ts=10.7, depth_map=dmap_front, depth_ts=10.68, det_ts=10.69) if f.is_associated]
     assert len(f3) == 1 and f3[0].detection.class_name == "Sách" and "0.4 m" in f3[0].display_label
 
     # Bước 4: Cất sách đi -> quay lại Người 2.0 m
-    f4 = [f for f in engine.fuse([r1], [person_det], frame_shape) if f.is_associated]
+    f4 = [f for f in engine.fuse([r1], [person_det], frame_shape, now_ts=11.0) if f.is_associated]
     assert len(f4) == 1 and f4[0].detection.class_name == "Người" and "2.0 m" in f4[0].display_label
 
     # Bước 5: Nhiễu móc áo / người ngoài khung hình (không có khung Camera khớp) -> không vẽ khung nét đứt
     img = np.zeros((360, 640, 3), dtype=np.uint8)
     r_ghost = TrackedTarget(target_id=5, x_m=-0.3, y_m=0.6, speed_kmh=0.0, valid=True, closing_speed_mps=0.0, ttc_sec=None, age_frames=8)
-    f5 = engine.fuse([r_ghost], [], (360, 640))
+    f5 = engine.fuse([r_ghost], [], (360, 640), now_ts=11.2)
     rendered = draw_fused_annotations(img, f5, camera_degraded=False, show_radar_only_obstacles=False)
     assert np.array_equal(rendered, img)
 
@@ -393,20 +407,20 @@ def test_camera_first_demo_scenario_person_book_and_ghost_rejection():
 def test_depth_anything_relative_front_back_ordering_never_invents_meters():
     """
     Depth Anything V2 chỉ dùng xếp thứ tự gần–xa (trước/sau), không bao giờ bịa số mét:
-    - Sách ở TRƯỚC Người (z_rel cao hơn) -> nhận khoảng cách thật từ Radar; Người không bị bịa số mét (UNMEASURED).
+    - Sách ở TRƯỚC Người (z_rel cao hơn) ở cự ly gần -> nhận khoảng cách thật từ Radar; Người ở trạng thái Chưa đo.
     - Ghế ở SAU Người (z_rel thấp hơn) -> KHÔNG cướp khoảng cách của Người; Người nhận cự ly Radar, Ghế ở trạng thái Chưa đo.
     """
     engine = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
     frame_shape = (720, 1280)
     person_det = Detection(x1=460.0, y1=100.0, x2=820.0, y2=690.0, confidence=0.92, class_id=0, class_name="Người")
-    book_det = Detection(x1=550.0, y1=260.0, x2=730.0, y2=480.0, confidence=0.72, class_id=28, class_name="Sách")
-    chair_det = Detection(x1=520.0, y1=280.0, x2=740.0, y2=620.0, confidence=0.68, class_id=23, class_name="Ghế")
+    book_det = Detection(x1=550.0, y1=260.0, x2=730.0, y2=480.0, confidence=0.72, class_id=73, class_name="Sách")
+    chair_det = Detection(x1=520.0, y1=280.0, x2=740.0, y2=620.0, confidence=0.68, class_id=56, class_name="Ghế")
     r_target = TrackedTarget(target_id=1, x_m=0.0, y_m=1.2, speed_kmh=-1.0, valid=True, closing_speed_mps=0.35, ttc_sec=3.4, age_frames=8)
 
     # TH1: Sách ở TRƯỚC Người (z_book=24 > z_person=10)
     dmap_front = np.full((224, 224), 10.0, dtype=np.float32)
     dmap_front[80:150, 95:130] = 24.0
-    res_front = engine.fuse([r_target], [person_det, book_det], frame_shape, depth_map=dmap_front)
+    res_front = engine.fuse([r_target], [person_det, book_det], frame_shape, now_ts=20.0, depth_map=dmap_front, depth_ts=19.95, det_ts=19.98)
     assoc1 = [f for f in res_front if f.is_associated]
     unmeas1 = [f for f in res_front if f.sensor_mode == "CAMERA_ONLY"]
     assert len(assoc1) == 1 and assoc1[0].detection.class_name == "Sách"
@@ -414,14 +428,98 @@ def test_depth_anything_relative_front_back_ordering_never_invents_meters():
     assert unmeas1[0].threat_level == "UNMEASURED" and "Chưa đo" in unmeas1[0].display_label
 
     # TH2: Ghế nằm PHÍA SAU Người (z_chair=5 < z_person=14) -> Người phải giữ khoảng cách Radar!
+    engine2 = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
     dmap_back = np.full((224, 224), 14.0, dtype=np.float32)
     dmap_back[85:195, 90:130] = 5.0
-    res_back = engine.fuse([r_target], [person_det, chair_det], frame_shape, depth_map=dmap_back)
+    res_back = engine2.fuse([r_target], [person_det, chair_det], frame_shape, now_ts=21.0, depth_map=dmap_back, depth_ts=20.95, det_ts=20.98)
     assoc2 = [f for f in res_back if f.is_associated]
     unmeas2 = [f for f in res_back if f.sensor_mode == "CAMERA_ONLY"]
     assert len(assoc2) == 1 and assoc2[0].detection.class_name == "Người"
     assert len(unmeas2) == 1 and unmeas2[0].detection.class_name == "Ghế"
     assert unmeas2[0].threat_level == "UNMEASURED" and "Chưa đo" in unmeas2[0].display_label
+
+
+def test_two_same_azimuth_targets_order_invariant_with_depth_rank_coupling():
+    """
+    Hai mục tiêu Radar cùng phương vị (0.8 m và 2.0 m) + Sách ở trước Người:
+    Dù truyền [2.0 m, 0.8 m] hay [0.8 m, 2.0 m], kết quả ghép PHẢI bất biến: Sách = 0.8 m, Người = 2.0 m.
+    """
+    frame_shape = (720, 1280)
+    person_det = Detection(x1=460.0, y1=100.0, x2=820.0, y2=690.0, confidence=0.92, class_id=0, class_name="Người")
+    book_det = Detection(x1=550.0, y1=260.0, x2=730.0, y2=480.0, confidence=0.75, class_id=73, class_name="Sách")
+    dmap = np.full((224, 224), 10.0, dtype=np.float32)
+    dmap[80:150, 95:130] = 24.0
+
+    r_far = TrackedTarget(target_id=1, x_m=0.0, y_m=2.0, speed_kmh=0.0, valid=True, age_frames=6)
+    r_near = TrackedTarget(target_id=2, x_m=0.0, y_m=0.8, speed_kmh=-1.0, valid=True, closing_speed_mps=0.3, ttc_sec=2.6, age_frames=6)
+
+    for order in ([r_far, r_near], [r_near, r_far]):
+        eng = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
+        res = eng.fuse(order, [person_det, book_det], frame_shape, now_ts=30.0, depth_map=dmap, depth_ts=29.95, det_ts=29.98)
+        by_name = {f.detection.class_name: f.radar_target.distance for f in res if f.is_associated}
+        assert by_name["Sách"] == pytest.approx(0.8, abs=1e-3)
+        assert by_name["Người"] == pytest.approx(2.0, abs=1e-3)
+
+
+def test_ambiguous_candidates_rejected_and_stale_depth_ignored():
+    """
+    1) Hai ứng viên cùng phương vị, cùng lớp, không tách được bằng độ sâu và chưa có lịch sử track -> TỪ CHỐI ghép (Chưa đo).
+    2) Bản đồ độ sâu quá cũ (> 0.45 s) hoặc lệch mốc thời gian YOLO -> tự động loại bỏ.
+    """
+    frame_shape = (720, 1280)
+    eng = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
+    p1 = Detection(x1=520.0, y1=120.0, x2=760.0, y2=660.0, confidence=0.90, class_id=0, class_name="Người")
+    p2 = Detection(x1=530.0, y1=140.0, x2=750.0, y2=640.0, confidence=0.88, class_id=0, class_name="Người")
+    r_single = TrackedTarget(target_id=3, x_m=0.0, y_m=2.0, speed_kmh=0.0, valid=True, age_frames=6)
+
+    # Không có bản đồ độ sâu -> mơ hồ -> từ chối ghép cả 2 khung Người
+    res_amb = eng.fuse([r_single], [p1, p2], frame_shape, now_ts=40.0, depth_map=None)
+    assert [f for f in res_amb if f.is_associated] == []
+    cam_only = [f for f in res_amb if f.sensor_mode == "CAMERA_ONLY"]
+    assert len(cam_only) == 2 and all(f.threat_level == "UNMEASURED" for f in cam_only)
+
+    # Bản đồ độ sâu cũ 1.5s (> 0.45s) phải bị loại bỏ -> không được dùng để chuyển 1.2m sang Sách khi không có bằng chứng khác
+    eng2 = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
+    person_det = Detection(x1=460.0, y1=100.0, x2=820.0, y2=690.0, confidence=0.92, class_id=0, class_name="Người")
+    book_det = Detection(x1=550.0, y1=260.0, x2=730.0, y2=480.0, confidence=0.72, class_id=73, class_name="Sách")
+    stale_dmap = np.full((224, 224), 10.0, dtype=np.float32)
+    stale_dmap[80:150, 95:130] = 24.0
+    r_mid = TrackedTarget(target_id=4, x_m=0.0, y_m=1.4, speed_kmh=0.0, valid=True, closing_speed_mps=0.0, age_frames=6)
+    res_stale = eng2.fuse([r_mid], [person_det, book_det], frame_shape, now_ts=50.0, depth_map=stale_dmap, depth_ts=48.0, det_ts=49.95)
+    # Khi depth bị hủy do quá cũ, r_mid ở 1.4m đứng yên không thể chắc chắn thuộc Sách hay Người -> không gắn bừa cho Sách
+    book_assoc = [f for f in res_stale if f.is_associated and f.detection.class_name == "Sách"]
+    assert book_assoc == []
+
+
+def test_low_light_and_fog_visibility_sync_consistency():
+    """
+    Đồng bộ 3 trạng thái NORMAL / LOW_LIGHT / FOG_BLUR giữa bộ lọc bản đồ Radar 2D,
+    hiển thị khung hình Camera và bộ đếm đối tượng khi có 1 mục tiêu Radar chưa khớp Camera.
+    """
+    from ui_monitoring import MonitoringMixin
+
+    class _DummyMonitor(MonitoringMixin):
+        def __init__(self, vis_state: str):
+            self._calibrated_replay = False
+            self.current_frame = np.zeros((360, 640, 3), dtype=np.uint8)
+            self.current_detections = []
+            self._cam_vis_state = (vis_state, 50.0, 100.0)
+            self._verified_radar_ids = {}
+            self.show_radar_only_obstacles = False
+
+    r_unmatched = TrackedTarget(target_id=9, x_m=0.0, y_m=1.5, speed_kmh=0.0, valid=True, age_frames=8)
+    eng = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
+    fused = eng.fuse([r_unmatched], [], (360, 640), now_ts=60.0)
+    blank = np.zeros((360, 640, 3), dtype=np.uint8)
+
+    for vis, expect_visible in (("NORMAL", False), ("LOW_LIGHT", True), ("FOG_BLUR", True)):
+        dm = _DummyMonitor(vis)
+        radar_map_cnt = len(dm._filter_live_radar_targets_by_camera([r_unmatched], now_mono=60.0))
+        cam_degraded = vis in ("FOG_BLUR", "LOW_LIGHT")
+        cam_img = draw_fused_annotations(blank, fused, camera_degraded=cam_degraded, show_radar_only_obstacles=False)
+        cam_visible = not np.array_equal(cam_img, blank)
+        assert (radar_map_cnt == 1) is expect_visible
+        assert cam_visible is expect_visible
 
 
 

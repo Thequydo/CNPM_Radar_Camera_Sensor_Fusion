@@ -290,6 +290,7 @@ class MahalanobisAssociator(IAssociator):
         self.offset_x_m = float(offset_x_m)
         self.offset_y_m = float(offset_y_m)
         self.invert_radar_x = bool(invert_radar_x)
+        self._last_det_z_rel: List[Optional[float]] = []
 
     @property
     def mode_name(self) -> str:
@@ -315,10 +316,12 @@ class MahalanobisAssociator(IAssociator):
         frame_h: float,
         inf_cost: float = 1e6,
         depth_map: Optional[np.ndarray] = None,
+        track_history: Optional[Dict[int, dict]] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         n_r = len(projected_radar)
         n_d = len(detections)
         cost_mat = np.full((n_r, n_d), inf_cost, dtype=np.float64)
+        self._last_det_z_rel = [None] * n_d
         if n_r == 0 or n_d == 0:
             return cost_mat, None
 
@@ -354,19 +357,24 @@ class MahalanobisAssociator(IAssociator):
                     percentile=50.0 if excl else 70.0,
                     exclude_boxes_xyxy=excl or None,
                 )
+        self._last_det_z_rel = det_z_rel
 
-        # Nhận diện các vật cản cầm tay / tiền cảnh (vd: Cặp/Balo, Cái bút, Sách, Điện thoại...)
-        # đang được giơ phía trước một khung Người ở cự ly gần, có kiểm chứng trước–sau bằng Depth Anything V2.
+        # Phân tách rõ 2 tập vật chồng lên khung Người:
+        # - overlap_fg_to_hosts: chồng hình học lên Người (chưa chắc trước hay sau)
+        # - verified_fg_to_hosts: được Depth Anything V2 xác nhận thực sự ở TRƯỚC Người (z_fg >= 1.05 * z_p)
         core_traffic_ids = {0, 1, 2, 3, 5, 7}
         person_indices = [i for i, d in enumerate(detections) if getattr(d, "class_id", -1) == 0]
-        fg_to_host_persons: Dict[int, List[int]] = {}
+        overlap_fg_to_hosts: Dict[int, List[int]] = {}
+        verified_fg_to_hosts: Dict[int, List[int]] = {}
+        confirmed_bg_behind_person: set = set()
         for d_idx, det in enumerate(detections):
             if getattr(det, "class_id", -1) in core_traffic_ids:
                 continue
             d_area = max(1.0, det.width * det.height)
             if max(det.width, det.height) < 24.0 or min(det.width, det.height) < 10.0:
                 continue
-            hosts: List[int] = []
+            ov_hosts: List[int] = []
+            ver_hosts: List[int] = []
             for p_idx in person_indices:
                 pdet = detections[p_idx]
                 p_area = max(1.0, pdet.width * pdet.height)
@@ -377,16 +385,25 @@ class MahalanobisAssociator(IAssociator):
                 if ix2 > ix1 and iy2 > iy1:
                     inter = (ix2 - ix1) * (iy2 - iy1)
                     if (inter / d_area) >= 0.25 and d_area <= 0.85 * p_area:
+                        ov_hosts.append(p_idx)
                         z_fg = det_z_rel[d_idx]
                         z_p = det_z_rel[p_idx]
                         if z_fg is not None and z_p is not None:
-                            # Chỉ coi là vật cầm tay tiền cảnh nếu Depth Anything V2 xác nhận thực sự ở GẦN hơn Người
-                            if z_fg >= z_p * 1.03:
-                                hosts.append(p_idx)
-                        else:
-                            hosts.append(p_idx)
-            if hosts:
-                fg_to_host_persons[d_idx] = hosts
+                            if z_fg >= z_p * 1.05:
+                                ver_hosts.append(p_idx)
+                            elif z_fg <= z_p * 0.95:
+                                confirmed_bg_behind_person.add(d_idx)
+            if ov_hosts:
+                overlap_fg_to_hosts[d_idx] = ov_hosts
+            if ver_hosts:
+                verified_fg_to_hosts[d_idx] = ver_hosts
+
+        def _normalized_ranks(pairs_idx_val: List[Tuple[int, float]], reverse: bool = False) -> Dict[int, float]:
+            ordered = sorted(pairs_idx_val, key=lambda kv: kv[1], reverse=reverse)
+            k = len(ordered)
+            if k <= 1:
+                return {ordered[0][0]: 0.0} if k == 1 else {}
+            return {idx: rank_pos / float(k - 1) for rank_pos, (idx, _) in enumerate(ordered)}
 
         for r_idx, (r, px) in enumerate(projected_radar):
             if px is None or not (-50 <= px <= frame_w + 50):
@@ -395,23 +412,99 @@ class MahalanobisAssociator(IAssociator):
             cam_y = max(0.3, float(r.y) - self.offset_y_m)
             cam_x = (-float(r.x) if self.invert_radar_x else float(r.x)) - self.offset_x_m
             sigma_rad = max(22.0, fx * (1.0 + (cam_x / cam_y) ** 2) * tan_sigma_theta)
-            is_close_fg = float(r.distance) <= 2.5
+            d_now = float(r.distance)
+            closing_now = float(getattr(r, "closing_speed_mps", 0.0) or 0.0)
+            prev_hist = (track_history or {}).get(int(r.id))
 
-            # Kiểm tra xem tia chiếu radar có rơi đúng vào vật cản tiền cảnh nào đang che trước người không
+            # Kiểm tra ràng buộc thứ tự gần – xa khi có >= 2 mục tiêu Radar và >= 2 đối tượng Camera
+            # cùng nằm trên một hành lang góc phương vị (bất biến 100% theo thứ tự mảng đầu vào!).
+            beam_radars = [
+                j for j, (rj, pxj) in enumerate(projected_radar)
+                if pxj is not None and abs(pxj - px) <= 130.0
+            ]
+            beam_dets_z = [
+                d for d, det in enumerate(detections)
+                if det_z_rel[d] is not None and (det.x1 - 45.0) <= px <= (det.x2 + 45.0)
+            ]
+            use_rank_coupling = False
+            r_rank_val = 0.0
+            d_rank_map: Dict[int, float] = {}
+            if len(beam_radars) >= 2 and len(beam_dets_z) >= 2:
+                r_dists = [float(projected_radar[j][0].distance) for j in beam_radars]
+                d_zs = [float(det_z_rel[d]) for d in beam_dets_z]
+                if (max(r_dists) - min(r_dists)) >= 0.25 and (max(d_zs) / max(1e-6, min(d_zs))) >= 1.05:
+                    use_rank_coupling = True
+                    r_rank_map = _normalized_ranks(
+                        [(j, float(projected_radar[j][0].distance)) for j in beam_radars],
+                        reverse=False,  # cự ly nhỏ nhất -> rank 0.0 (gần nhất)
+                    )
+                    d_rank_map = _normalized_ranks(
+                        [(d, float(det_z_rel[d])) for d in beam_dets_z],
+                        reverse=True,   # z_rel lớn nhất -> rank 0.0 (gần nhất)
+                    )
+                    r_rank_val = r_rank_map[r_idx]
+
+            # Quyết định chế độ ghép đơn mục tiêu dựa trên bằng chứng vật lý (KHÔNG cướp cự ly mù quáng):
+            # - KEEP_PERSON: track đang khóa trên Người và cự ly Radar KHÔNG tụt gần đi (>= 0.25m)
+            #   hoặc vừa quay lại đúng khoảng cách của Người -> giữ nguyên cự ly cho Người!
+            # - ALLOW_FG: có bằng chứng rõ ràng Radar đang phản xạ từ vật tiền cảnh
+            #   (cự ly tụt gần >= 0.25m, hoặc đang bám vật tiền cảnh, hoặc khung đầu ở cự ly gần <= 1.5m có Depth xác nhận).
+            # - NEUTRAL: chưa đủ bằng chứng chuyển sang vật tiền cảnh.
+            fg_mode = "NEUTRAL"
+            if not use_rank_coupling:
+                if prev_hist is not None:
+                    prev_cls = int(prev_hist.get("class_id", -1))
+                    prev_dist = float(prev_hist.get("dist_m", d_now))
+                    host_p_dist = prev_hist.get("host_person_dist_m")
+                    if prev_cls == 0:
+                        if (prev_dist - d_now) >= 0.25 and d_now <= 2.2:
+                            fg_mode = "ALLOW_FG"
+                        else:
+                            fg_mode = "KEEP_PERSON"
+                    else:
+                        if host_p_dist is not None and abs(d_now - float(host_p_dist)) <= 0.20 and (d_now - prev_dist) >= 0.25:
+                            fg_mode = "KEEP_PERSON"
+                        elif d_now <= 2.2 and (host_p_dist is None or d_now <= float(host_p_dist) - 0.20):
+                            fg_mode = "ALLOW_FG"
+                else:
+                    # Khung khởi tạo (chưa có lịch sử track): chỉ cho phép ưu tiên vật tiền cảnh khi thực sự ở gần
+                    has_ver_fg_on_beam = any(
+                        (detections[fi].x1 - 30.0) <= px <= (detections[fi].x2 + 30.0)
+                        for fi in verified_fg_to_hosts
+                    )
+                    has_ov_fg_on_beam = any(
+                        (detections[fi].x1 - 30.0) <= px <= (detections[fi].x2 + 30.0)
+                        for fi in overlap_fg_to_hosts
+                        if fi not in confirmed_bg_behind_person
+                    )
+                    if has_ver_fg_on_beam and d_now <= 1.5:
+                        fg_mode = "ALLOW_FG"
+                    elif has_ov_fg_on_beam and depth_map is None and d_now <= 1.1 and closing_now >= 0.30:
+                        fg_mode = "ALLOW_FG"
+
+            # Xác định tập vật tiền cảnh hợp lệ và tập Người đứng sau tương ứng khi ALLOW_FG
+            allowed_fg_indices = set()
             penalized_persons = set()
-            if is_close_fg and fg_to_host_persons:
-                for fg_idx, hosts in fg_to_host_persons.items():
+            if fg_mode == "ALLOW_FG":
+                fg_source = verified_fg_to_hosts if depth_map is not None else overlap_fg_to_hosts
+                for fg_idx, hosts in fg_source.items():
+                    if fg_idx in confirmed_bg_behind_person:
+                        continue
                     fg_det = detections[fg_idx]
                     if (fg_det.x1 - 30.0) <= px <= (fg_det.x2 + 30.0):
+                        allowed_fg_indices.add(fg_idx)
                         penalized_persons.update(hosts)
 
-            # Nếu có nhiều ứng viên cùng nằm trên tia chiếu Radar, dùng Depth Anything V2 ưu tiên vật GẦN NHẤT
-            beam_z_vals = [
+            # Đối với chế độ đơn mục tiêu NEUTRAL (không có vật tiền cảnh được phép cướp cự ly):
+            # chỉ dùng Depth để phạt nền phía sau (vd: Ghế sau Người), KHÔNG phạt chủ thể Người bởi vật cầm tay chưa được phép.
+            non_fg_beam_z = [
                 det_z_rel[i]
                 for i, det in enumerate(detections)
-                if det_z_rel[i] is not None and (det.x1 - 35.0) <= px <= (det.x2 + 35.0)
+                if det_z_rel[i] is not None
+                and (det.x1 - 35.0) <= px <= (det.x2 + 35.0)
+                and (i not in overlap_fg_to_hosts or i in allowed_fg_indices)
             ]
-            max_beam_z = max(beam_z_vals) if len(beam_z_vals) >= 2 else None
+            max_non_fg_z = max(non_fg_beam_z) if len(non_fg_beam_z) >= 2 else None
 
             for d_idx, det in enumerate(detections):
                 cx = det.cx
@@ -425,18 +518,31 @@ class MahalanobisAssociator(IAssociator):
 
                 if (det.x1 - 95 <= px <= det.x2 + 95) and (maha_sq <= 6.5 or diff <= gate_px):
                     base_cost = maha_sq + 0.002 * diff
-                    if is_close_fg and d_idx in fg_to_host_persons and (det.x1 - 30.0) <= px <= (det.x2 + 30.0):
-                        # Ưu tiên ghép điểm radar gần với vật cản cầm/giơ phía trước (vd: Sách, Cặp/Balo, Cái bút)
-                        base_cost = base_cost * 0.30
-                    elif d_idx in penalized_persons:
-                        # Đẩy chi phí người đứng sau lên để không cướp điểm radar của vật giơ phía trước
-                        base_cost = base_cost + 2.2
-                    elif max_beam_z is not None and det_z_rel[d_idx] is not None and (det.x1 - 35.0) <= px <= (det.x2 + 35.0):
-                        # Phân biệt thứ tự gần – xa trên cùng hướng nhìn: phạt vật ở nền phía sau (z_rel thấp hơn hẳn)
-                        if det_z_rel[d_idx] < max_beam_z * 0.85:
-                            base_cost = base_cost + 1.6
-                        elif det_z_rel[d_idx] >= max_beam_z * 0.97:
-                            base_cost = max(0.0, base_cost - 0.35)
+                    if use_rank_coupling and d_idx in d_rank_map:
+                        # Ràng buộc nhất quán thứ tự gần – xa giữa Radar và Depth Anything V2 (bất biến thứ tự đầu vào)
+                        base_cost = base_cost + 5.0 * abs(r_rank_val - d_rank_map[d_idx])
+                    elif fg_mode == "KEEP_PERSON":
+                        if getattr(det, "class_id", -1) == 0:
+                            base_cost = base_cost * 0.55
+                        elif d_idx in overlap_fg_to_hosts:
+                            base_cost = base_cost + 2.5
+                    elif fg_mode == "ALLOW_FG":
+                        if d_idx in allowed_fg_indices:
+                            base_cost = base_cost * 0.30
+                        elif d_idx in penalized_persons:
+                            base_cost = base_cost + 2.2
+                    else:
+                        # NEUTRAL: không cho vật chồng nhỏ ở cự ly > 1.5m tự cướp số đo của Người;
+                        # đồng thời vẫn phạt vật ở nền phía sau (vd: Ghế phía sau Người).
+                        if d_idx in overlap_fg_to_hosts and d_now > 1.5:
+                            base_cost = base_cost + 1.5
+                        elif d_idx in confirmed_bg_behind_person:
+                            base_cost = base_cost + 1.8
+                        elif max_non_fg_z is not None and det_z_rel[d_idx] is not None and (det.x1 - 35.0) <= px <= (det.x2 + 35.0):
+                            if det_z_rel[d_idx] < max_non_fg_z * 0.85:
+                                base_cost = base_cost + 1.6
+                            elif det_z_rel[d_idx] >= max_non_fg_z * 0.97:
+                                base_cost = max(0.0, base_cost - 0.35)
                     cost_mat[r_idx, d_idx] = base_cost
 
         return cost_mat, None
@@ -471,6 +577,7 @@ class FusionEngine:
         self._threat_hold: Dict[int, Tuple[str, float]] = {}
         self._angle_hist: Dict[int, Tuple[float, float, float]] = {}
         self._person_rcs_memory: Dict[int, dict] = {}
+        self._radar_assoc_history: Dict[int, dict] = {}
 
     def get_target_assoc_confidence(self, target_id: int) -> Optional[float]:
         return self._last_assoc_conf.get(target_id)
@@ -535,11 +642,16 @@ class FusionEngine:
         radar_dt_sec: float = 0.0,
         now_ts: Optional[float] = None,
         depth_map: Optional[np.ndarray] = None,
+        depth_ts: Optional[float] = None,
+        det_ts: Optional[float] = None,
+        max_depth_age_sec: float = 0.45,
+        max_depth_det_skew_sec: float = 0.35,
     ) -> List[FusedObject]:
         """
         Thực hiện ghép cặp tối ưu toàn cục 1-1 bằng Mahalanobis + Hungarian Assignment,
-        đồng bộ bù trễ chuyển động, giữ dấu người đi bộ khi bị che khuất RCS,
-        và khử phản xạ radar trùng lặp trên cùng một thân xe.
+        đồng bộ bù trễ chuyển động & mốc thời gian (YOLO, Depth Anything V2, Radar),
+        loại bỏ bản đồ độ sâu quá cũ, ràng buộc thứ tự gần–xa, từ chối ghép khi mơ hồ,
+        giữ dấu người đi bộ khi bị che khuất RCS, và khử phản xạ radar trùng lặp trên cùng thân xe.
         """
         now = float(now_ts) if now_ts is not None else time.monotonic()
         self._last_assoc_conf.clear()
@@ -549,6 +661,17 @@ class FusionEngine:
             del self._person_rcs_memory[k]
         for k in [k for k, (_, ts, _) in self._angle_hist.items() if now - ts > 4.0]:
             del self._angle_hist[k]
+        for k in [k for k, h in self._radar_assoc_history.items() if now - h["ts"] > 4.0]:
+            del self._radar_assoc_history[k]
+
+        # Loại bỏ bản đồ độ sâu quá cũ hoặc lệch mốc thời gian quá xa so với khung nhận diện YOLO
+        effective_depth_map = depth_map
+        if effective_depth_map is not None and depth_ts is not None:
+            depth_ts_f = float(depth_ts)
+            if depth_ts_f <= 0.0 or (now - depth_ts_f) > max_depth_age_sec:
+                effective_depth_map = None
+            elif det_ts is not None and float(det_ts) > 0.0 and abs(depth_ts_f - float(det_ts)) > max_depth_det_skew_sec:
+                effective_depth_map = None
 
         if radar_dt_sec > 0.005 and radar_targets:
             radar_targets = compensate_radar_motion(radar_targets, radar_dt_sec)
@@ -575,10 +698,18 @@ class FusionEngine:
         INF_COST = 1e6
         n_r = len(projected_radar)
         n_d = len(detections)
+        det_z_rel: List[Optional[float]] = [None] * n_d
         if isinstance(self.associator, MahalanobisAssociator):
             cost_mat, prob_mat = self.associator.build_cost_matrix(
-                projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST, depth_map=depth_map
+                projected_radar,
+                detections,
+                frame_w,
+                frame_h,
+                inf_cost=INF_COST,
+                depth_map=effective_depth_map,
+                track_history=self._radar_assoc_history,
             )
+            det_z_rel = list(self.associator._last_det_z_rel)
         else:
             cost_mat, prob_mat = self.associator.build_cost_matrix(
                 projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST
@@ -589,12 +720,68 @@ class FusionEngine:
         associated_objects: List[FusedObject] = []
 
         if n_r > 0 and n_d > 0:
-            for r_idx, d_idx in _hungarian_assign_fusion(cost_mat, max_valid_cost=1e5):
+            raw_pairs = _hungarian_assign_fusion(cost_mat, max_valid_cost=1e5)
+            assigned_det_set = {d for _, d in raw_pairs}
+
+            # Cổng từ chối ghép khi nhiều ứng viên quá mơ hồ (cùng phương vị, không tách được bằng Depth hay lịch sử track)
+            accepted_pairs: List[Tuple[int, int]] = []
+            for r_idx, d_idx in raw_pairs:
+                r, _ = projected_radar[r_idx]
+                det = detections[d_idx]
+                prev_hist = self._radar_assoc_history.get(int(r.id))
+                locked_by_history = (
+                    prev_hist is not None
+                    and int(prev_hist.get("class_id", -1)) == int(getattr(det, "class_id", -1))
+                )
+                is_ambiguous = False
+                if not locked_by_history:
+                    chosen_cost = float(cost_mat[r_idx, d_idx])
+                    z_d = det_z_rel[d_idx] if d_idx < len(det_z_rel) else None
+                    for alt_d in range(n_d):
+                        if alt_d == d_idx or alt_d in assigned_det_set:
+                            continue
+                        alt_cost = float(cost_mat[r_idx, alt_d])
+                        if alt_cost >= 1e5 or (alt_cost - chosen_cost) > 0.12:
+                            continue
+                        alt_det = detections[alt_d]
+                        if abs(float(alt_det.cx) - float(det.cx)) > 30.0:
+                            continue
+                        # Ngoại lệ Big RCS Masking: xe lớn (Ô tô/Xe tải) được quyền thắng điểm radar hơn người đi bộ cạnh bên
+                        if int(getattr(det, "class_id", -1)) in self.VEHICLE_CLASSES and int(getattr(alt_det, "class_id", -1)) == 0:
+                            continue
+                        z_alt = det_z_rel[alt_d] if alt_d < len(det_z_rel) else None
+                        depth_separated = (
+                            z_d is not None
+                            and z_alt is not None
+                            and (max(z_d, z_alt) / max(1e-6, min(z_d, z_alt))) >= 1.06
+                        )
+                        if not depth_separated:
+                            is_ambiguous = True
+                            break
+                if not is_ambiguous:
+                    accepted_pairs.append((r_idx, d_idx))
+
+            for r_idx, d_idx in accepted_pairs:
                 matched_radar.add(r_idx)
                 matched_det.add(d_idx)
 
                 r, px = projected_radar[r_idx]
                 det = detections[d_idx]
+
+                # Cập nhật lịch sử liên kết theo ID Radar để chống gán nhảy khoảng cách khi mục tiêu chưa đổi
+                prev_hist = self._radar_assoc_history.get(int(r.id))
+                host_person_dist = (
+                    float(r.distance)
+                    if int(getattr(det, "class_id", -1)) == 0
+                    else (prev_hist.get("host_person_dist_m") if prev_hist else None)
+                )
+                self._radar_assoc_history[int(r.id)] = {
+                    "class_id": int(getattr(det, "class_id", -1)),
+                    "class_name": str(getattr(det, "class_name", "")),
+                    "dist_m": float(r.distance),
+                    "ts": now,
+                    "host_person_dist_m": host_person_dist,
+                }
 
                 # Đánh giá mức độ cảnh báo của đối tượng và tốc độ góc phương vị
                 threat, color = self._evaluate_threat(r, warn_dist_m, warn_ttc_s, danger_dist_m, danger_ttc_s)

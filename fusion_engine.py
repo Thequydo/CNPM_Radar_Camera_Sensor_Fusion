@@ -291,6 +291,7 @@ class MahalanobisAssociator(IAssociator):
         self.offset_y_m = float(offset_y_m)
         self.invert_radar_x = bool(invert_radar_x)
         self._last_det_z_rel: List[Optional[float]] = []
+        self._last_overlap_host_persons: set = set()
 
     @property
     def mode_name(self) -> str:
@@ -322,6 +323,7 @@ class MahalanobisAssociator(IAssociator):
         n_d = len(detections)
         cost_mat = np.full((n_r, n_d), inf_cost, dtype=np.float64)
         self._last_det_z_rel = [None] * n_d
+        self._last_overlap_host_persons = set()
         if n_r == 0 or n_d == 0:
             return cost_mat, None
 
@@ -395,6 +397,7 @@ class MahalanobisAssociator(IAssociator):
                                 confirmed_bg_behind_person.add(d_idx)
             if ov_hosts:
                 overlap_fg_to_hosts[d_idx] = ov_hosts
+                self._last_overlap_host_persons.update(ov_hosts)
             if ver_hosts:
                 verified_fg_to_hosts[d_idx] = ver_hosts
 
@@ -445,19 +448,16 @@ class MahalanobisAssociator(IAssociator):
                     r_rank_val = r_rank_map[r_idx]
 
             # Quyết định chế độ ghép đơn mục tiêu dựa trên bằng chứng vật lý (KHÔNG cướp cự ly mù quáng):
-            # - KEEP_PERSON: track đang khóa trên Người và cự ly Radar KHÔNG tụt gần đi (>= 0.25m)
-            #   hoặc vừa quay lại đúng khoảng cách của Người -> giữ nguyên cự ly cho Người!
-            # - ALLOW_FG: có bằng chứng rõ ràng Radar đang phản xạ từ vật tiền cảnh
-            #   (cự ly tụt gần >= 0.25m, hoặc đang bám vật tiền cảnh, hoặc khung đầu ở cự ly gần <= 1.5m có Depth xác nhận).
-            # - NEUTRAL: chưa đủ bằng chứng chuyển sang vật tiền cảnh.
+            # Dùng mốc tích lũy host_person_dist_m (không bị trượt dần theo EMA nhiều khung) để phát hiện bước nhảy cự ly >= 0.25m.
             fg_mode = "NEUTRAL"
             if not use_rank_coupling:
                 if prev_hist is not None:
                     prev_cls = int(prev_hist.get("class_id", -1))
                     prev_dist = float(prev_hist.get("dist_m", d_now))
                     host_p_dist = prev_hist.get("host_person_dist_m")
+                    ref_person_dist = float(host_p_dist) if host_p_dist is not None else prev_dist
                     if prev_cls == 0:
-                        if (prev_dist - d_now) >= 0.25 and d_now <= 2.2:
+                        if (ref_person_dist - d_now) >= 0.25 and d_now <= 2.2:
                             fg_mode = "ALLOW_FG"
                         else:
                             fg_mode = "KEEP_PERSON"
@@ -543,6 +543,16 @@ class MahalanobisAssociator(IAssociator):
                                 base_cost = base_cost + 1.6
                             elif det_z_rel[d_idx] >= max_non_fg_z * 0.97:
                                 base_cost = max(0.0, base_cost - 0.35)
+
+                    # Duy trì liên kết liên tục theo cặp (radar_id, detection.track_id) khi không mâu thuẫn vật lý
+                    if prev_hist is not None and fg_mode != "ALLOW_FG":
+                        prev_tid = int(prev_hist.get("det_track_id", -1))
+                        det_tid = int(getattr(det, "track_id", -1))
+                        if prev_tid >= 0 and det_tid >= 0 and int(getattr(det, "class_id", -1)) == int(prev_hist.get("class_id", -1)):
+                            if det_tid == prev_tid:
+                                base_cost = max(0.0, base_cost - 0.45)
+                            else:
+                                base_cost = base_cost + 0.45
                     cost_mat[r_idx, d_idx] = base_cost
 
         return cost_mat, None
@@ -644,14 +654,17 @@ class FusionEngine:
         depth_map: Optional[np.ndarray] = None,
         depth_ts: Optional[float] = None,
         det_ts: Optional[float] = None,
+        radar_ts: Optional[float] = None,
+        max_radar_age_sec: float = 0.30,
+        max_det_age_sec: float = 0.35,
         max_depth_age_sec: float = 0.45,
         max_depth_det_skew_sec: float = 0.35,
     ) -> List[FusedObject]:
         """
         Thực hiện ghép cặp tối ưu toàn cục 1-1 bằng Mahalanobis + Hungarian Assignment,
-        đồng bộ bù trễ chuyển động & mốc thời gian (YOLO, Depth Anything V2, Radar),
-        loại bỏ bản đồ độ sâu quá cũ, ràng buộc thứ tự gần–xa, từ chối ghép khi mơ hồ,
-        giữ dấu người đi bộ khi bị che khuất RCS, và khử phản xạ radar trùng lặp trên cùng thân xe.
+        kiểm soát thời hạn dữ liệu của cả 3 luồng (Radar <= 300ms, YOLO <= 350ms, Depth <= 450ms),
+        ràng buộc thứ tự gần–xa, từ chối ghép khi mơ hồ (kể cả hoán vị 2-2 cùng phương vị),
+        duy trì track_id, giữ dấu người đi bộ khi bị che khuất RCS, và khử phản xạ trùng trên thân xe.
         """
         now = float(now_ts) if now_ts is not None else time.monotonic()
         self._last_assoc_conf.clear()
@@ -664,7 +677,31 @@ class FusionEngine:
         for k in [k for k, h in self._radar_assoc_history.items() if now - h["ts"] > 4.0]:
             del self._radar_assoc_history[k]
 
-        # Loại bỏ bản đồ độ sâu quá cũ hoặc lệch mốc thời gian quá xa so với khung nhận diện YOLO
+        # 1. Kiểm soát thời hạn dữ liệu Radar (loại bỏ mục tiêu quá cũ -> chuyển Camera về Chưa đo)
+        effective_radar = list(radar_targets)
+        if effective_radar:
+            radar_stale = False
+            if radar_ts is not None:
+                if float(radar_ts) <= 0.0 or (now - float(radar_ts)) > max_radar_age_sec:
+                    radar_stale = True
+            elif radar_dt_sec > max_radar_age_sec:
+                radar_stale = True
+            if radar_stale:
+                effective_radar = []
+
+        # 2. Kiểm soát thời hạn dữ liệu YOLO (loại bỏ khung bao quá cũ -> không ghép với Radar mới)
+        effective_detections = list(detections)
+        if effective_detections and det_ts is not None:
+            if float(det_ts) <= 0.0 or (now - float(det_ts)) > max_det_age_sec:
+                effective_detections = []
+
+        # 3. Kiểm soát độ lệch thời gian giữa Radar và YOLO nếu cả hai cùng có timestamp
+        radar_det_skewed = False
+        if effective_radar and effective_detections and radar_ts is not None and det_ts is not None:
+            if abs(float(radar_ts) - float(det_ts)) > max(max_radar_age_sec, max_det_age_sec):
+                radar_det_skewed = True
+
+        # 4. Loại bỏ bản đồ độ sâu quá cũ hoặc lệch mốc thời gian quá xa so với khung nhận diện YOLO
         effective_depth_map = depth_map
         if effective_depth_map is not None and depth_ts is not None:
             depth_ts_f = float(depth_ts)
@@ -673,15 +710,15 @@ class FusionEngine:
             elif det_ts is not None and float(det_ts) > 0.0 and abs(depth_ts_f - float(det_ts)) > max_depth_det_skew_sec:
                 effective_depth_map = None
 
-        if radar_dt_sec > 0.005 and radar_targets:
-            radar_targets = compensate_radar_motion(radar_targets, radar_dt_sec)
+        if radar_dt_sec > 0.005 and effective_radar:
+            effective_radar = compensate_radar_motion(effective_radar, radar_dt_sec)
 
         frame_h, frame_w = frame_shape[:2]
         fused_list: List[FusedObject] = []
 
         # Bước 1: Tính toán tọa độ chiếu px cho từng mục tiêu radar (có bù Yaw)
         projected_radar = []
-        for r in radar_targets:
+        for r in effective_radar:
             px = project_radar_to_camera_x(
                 x_m=r.x,
                 y_m=r.y,
@@ -697,12 +734,13 @@ class FusionEngine:
         # Bước 2: Xây ma trận chi phí qua Strategy Pattern (IAssociator) và giải Hungarian 1-1
         INF_COST = 1e6
         n_r = len(projected_radar)
-        n_d = len(detections)
+        n_d = len(effective_detections)
         det_z_rel: List[Optional[float]] = [None] * n_d
+        overlap_host_persons: set = set()
         if isinstance(self.associator, MahalanobisAssociator):
             cost_mat, prob_mat = self.associator.build_cost_matrix(
                 projected_radar,
-                detections,
+                effective_detections,
                 frame_w,
                 frame_h,
                 inf_cost=INF_COST,
@@ -710,54 +748,87 @@ class FusionEngine:
                 track_history=self._radar_assoc_history,
             )
             det_z_rel = list(self.associator._last_det_z_rel)
+            overlap_host_persons = set(self.associator._last_overlap_host_persons)
         else:
             cost_mat, prob_mat = self.associator.build_cost_matrix(
-                projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST
+                projected_radar, effective_detections, frame_w, frame_h, inf_cost=INF_COST
             )
 
         matched_radar = set()
         matched_det = set()
         associated_objects: List[FusedObject] = []
 
-        if n_r > 0 and n_d > 0:
+        if n_r > 0 and n_d > 0 and not radar_det_skewed:
             raw_pairs = _hungarian_assign_fusion(cost_mat, max_valid_cost=1e5)
             assigned_det_set = {d for _, d in raw_pairs}
 
-            # Cổng từ chối ghép khi nhiều ứng viên quá mơ hồ (cùng phương vị, không tách được bằng Depth hay lịch sử track)
+            # Cổng 2A: Kiểm tra mơ hồ hoán vị 2-2 (vd: 2 Người ID 11 và ID 33 cùng phương vị, không có Depth/lịch sử track)
+            # Nếu đổi chéo (r1->d2, r2->d1) cho tổng chi phí gần bằng (<= 0.25), lời giải phụ thuộc thứ tự mảng -> TỪ CHỐI cả hai!
+            swap_ambiguous_pair_idxs: set = set()
+            for i in range(len(raw_pairs)):
+                r1, d1 = raw_pairs[i]
+                for j in range(i + 1, len(raw_pairs)):
+                    r2, d2 = raw_pairs[j]
+                    c12 = float(cost_mat[r1, d2])
+                    c21 = float(cost_mat[r2, d1])
+                    if c12 >= 1e5 or c21 >= 1e5:
+                        continue
+                    c_keep = float(cost_mat[r1, d1]) + float(cost_mat[r2, d2])
+                    c_swap = c12 + c21
+                    if (c_swap - c_keep) <= 0.25:
+                        swap_ambiguous_pair_idxs.add(i)
+                        swap_ambiguous_pair_idxs.add(j)
+
+            # Cổng 2B: Kiểm tra mơ hồ 1-vs-2 với các ứng viên chưa được ghép (xét cả track_id thay vì chỉ class_id)
             accepted_pairs: List[Tuple[int, int]] = []
-            for r_idx, d_idx in raw_pairs:
+            for p_i, (r_idx, d_idx) in enumerate(raw_pairs):
+                if p_i in swap_ambiguous_pair_idxs:
+                    continue
                 r, _ = projected_radar[r_idx]
-                det = detections[d_idx]
+                det = effective_detections[d_idx]
                 prev_hist = self._radar_assoc_history.get(int(r.id))
-                locked_by_history = (
-                    prev_hist is not None
-                    and int(prev_hist.get("class_id", -1)) == int(getattr(det, "class_id", -1))
-                )
+                det_tid = int(getattr(det, "track_id", -1))
+                prev_tid = int(prev_hist.get("det_track_id", -1)) if prev_hist else -1
+                if prev_hist is not None and det_tid >= 0 and prev_tid >= 0:
+                    locked_by_history = (
+                        prev_tid == det_tid
+                        and int(prev_hist.get("class_id", -1)) == int(getattr(det, "class_id", -1))
+                    )
+                else:
+                    locked_by_history = (
+                        prev_hist is not None
+                        and int(prev_hist.get("class_id", -1)) == int(getattr(det, "class_id", -1))
+                    )
+
                 is_ambiguous = False
-                if not locked_by_history:
-                    chosen_cost = float(cost_mat[r_idx, d_idx])
-                    z_d = det_z_rel[d_idx] if d_idx < len(det_z_rel) else None
-                    for alt_d in range(n_d):
-                        if alt_d == d_idx or alt_d in assigned_det_set:
-                            continue
-                        alt_cost = float(cost_mat[r_idx, alt_d])
-                        if alt_cost >= 1e5 or (alt_cost - chosen_cost) > 0.12:
-                            continue
-                        alt_det = detections[alt_d]
-                        if abs(float(alt_det.cx) - float(det.cx)) > 30.0:
-                            continue
-                        # Ngoại lệ Big RCS Masking: xe lớn (Ô tô/Xe tải) được quyền thắng điểm radar hơn người đi bộ cạnh bên
-                        if int(getattr(det, "class_id", -1)) in self.VEHICLE_CLASSES and int(getattr(alt_det, "class_id", -1)) == 0:
-                            continue
-                        z_alt = det_z_rel[alt_d] if alt_d < len(det_z_rel) else None
-                        depth_separated = (
-                            z_d is not None
-                            and z_alt is not None
-                            and (max(z_d, z_alt) / max(1e-6, min(z_d, z_alt))) >= 1.06
-                        )
-                        if not depth_separated:
-                            is_ambiguous = True
-                            break
+                chosen_cost = float(cost_mat[r_idx, d_idx])
+                z_d = det_z_rel[d_idx] if d_idx < len(det_z_rel) else None
+                for alt_d in range(n_d):
+                    if alt_d == d_idx or alt_d in assigned_det_set:
+                        continue
+                    alt_cost = float(cost_mat[r_idx, alt_d])
+                    if alt_cost >= 1e5 or (alt_cost - chosen_cost) > 0.12:
+                        continue
+                    alt_det = effective_detections[alt_d]
+                    # Nếu cùng lớp nhưng chưa khóa theo track_id riêng biệt thì không cho locked_by_history bỏ qua mơ hồ
+                    if locked_by_history and (
+                        (det_tid >= 0 and prev_tid == det_tid)
+                        or int(getattr(alt_det, "class_id", -1)) != int(getattr(det, "class_id", -1))
+                    ):
+                        continue
+                    if abs(float(alt_det.cx) - float(det.cx)) > 30.0:
+                        continue
+                    if int(getattr(det, "class_id", -1)) in self.VEHICLE_CLASSES and int(getattr(alt_det, "class_id", -1)) == 0:
+                        continue
+                    z_alt = det_z_rel[alt_d] if alt_d < len(det_z_rel) else None
+                    depth_separated = (
+                        z_d is not None
+                        and z_alt is not None
+                        and (max(z_d, z_alt) / max(1e-6, min(z_d, z_alt))) >= 1.06
+                    )
+                    if not depth_separated:
+                        is_ambiguous = True
+                        break
                 if not is_ambiguous:
                     accepted_pairs.append((r_idx, d_idx))
 
@@ -766,18 +837,23 @@ class FusionEngine:
                 matched_det.add(d_idx)
 
                 r, px = projected_radar[r_idx]
-                det = detections[d_idx]
+                det = effective_detections[d_idx]
 
-                # Cập nhật lịch sử liên kết theo ID Radar để chống gán nhảy khoảng cách khi mục tiêu chưa đổi
+                # Cập nhật lịch sử liên kết theo (radar_id, class_id, track_id) và đóng băng mốc cự ly Người
+                # khi có vật tiền cảnh đang chồng lên để phát hiện đúng bước tụt cự ly tích lũy qua nhiều khung hình.
                 prev_hist = self._radar_assoc_history.get(int(r.id))
-                host_person_dist = (
-                    float(r.distance)
-                    if int(getattr(det, "class_id", -1)) == 0
-                    else (prev_hist.get("host_person_dist_m") if prev_hist else None)
-                )
+                if int(getattr(det, "class_id", -1)) == 0:
+                    if d_idx in overlap_host_persons and prev_hist is not None and prev_hist.get("host_person_dist_m") is not None:
+                        host_person_dist = float(prev_hist["host_person_dist_m"])
+                    else:
+                        host_person_dist = float(r.distance)
+                else:
+                    host_person_dist = prev_hist.get("host_person_dist_m") if prev_hist else None
+
                 self._radar_assoc_history[int(r.id)] = {
                     "class_id": int(getattr(det, "class_id", -1)),
                     "class_name": str(getattr(det, "class_name", "")),
+                    "det_track_id": int(getattr(det, "track_id", -1)),
                     "dist_m": float(r.distance),
                     "ts": now,
                     "host_person_dist_m": host_person_dist,
@@ -875,8 +951,8 @@ class FusionEngine:
             ))
 
         # Bước 4: Thêm các nhận diện Camera CHƯA ghép được (kích hoạt giữ dấu Big RCS Masking cho Người nếu đứng cạnh xe lớn)
-        vehicle_dets = [d for d in detections if getattr(d, "class_id", -1) in self.VEHICLE_CLASSES]
-        for d_idx, det in enumerate(detections):
+        vehicle_dets = [d for d in effective_detections if getattr(d, "class_id", -1) in self.VEHICLE_CLASSES]
+        for d_idx, det in enumerate(effective_detections):
             if d_idx in matched_det:
                 continue
 

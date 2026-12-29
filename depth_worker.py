@@ -52,22 +52,20 @@ def sample_box_relative_depth(
     x1, y1, x2, y2 = box_xyxy
     bw = max(1.0, x2 - x1)
     bh = max(1.0, y2 - y1)
-    # Co nhẹ vào lõi 60% để lấy đúng bề mặt vật thể
-    cx1 = x1 + bw * 0.20
-    cx2 = x2 - bw * 0.20
-    cy1 = y1 + bh * 0.20
-    cy2 = y2 - bh * 0.20
-
-    mx1 = max(0, min(dw - 1, int(round(cx1 * dw / ow))))
-    mx2 = max(mx1 + 1, min(dw, int(round(cx2 * dw / ow))))
-    my1 = max(0, min(dh - 1, int(round(cy1 * dh / oh))))
-    my2 = max(my1 + 1, min(dh, int(round(cy2 * dh / oh))))
-
-    patch = depth_map[my1:my2, mx1:mx2]
-    if patch.size == 0:
-        return None
-
-    if exclude_boxes_xyxy:
+    def _sample_region(inset: float) -> Optional[float]:
+        cx1 = x1 + bw * inset
+        cx2 = x2 - bw * inset
+        cy1 = y1 + bh * inset
+        cy2 = y2 - bh * inset
+        mx1 = max(0, min(dw - 1, int(round(cx1 * dw / ow))))
+        mx2 = max(mx1 + 1, min(dw, int(round(cx2 * dw / ow))))
+        my1 = max(0, min(dh - 1, int(round(cy1 * dh / oh))))
+        my2 = max(my1 + 1, min(dh, int(round(cy2 * dh / oh))))
+        patch = depth_map[my1:my2, mx1:mx2]
+        if patch.size == 0:
+            return None
+        if not exclude_boxes_xyxy:
+            return float(np.percentile(patch, percentile))
         valid_mask = np.ones(patch.shape[:2], dtype=bool)
         for ex1, ey1, ex2, ey2 in exclude_boxes_xyxy:
             emx1 = max(0, min(dw, int(round(ex1 * dw / ow))))
@@ -82,10 +80,23 @@ def sample_box_relative_depth(
                 valid_mask[ry1:ry2, rx1:rx2] = False
         unmasked = patch[valid_mask]
         if unmasked.size >= 4:
-            val = float(np.percentile(unmasked, percentile))
-        else:
-            val = float(np.percentile(patch, percentile))
-    else:
+            return float(np.percentile(unmasked, percentile))
+        return None
+
+    # Ưu tiên lõi 60%; nếu khung nhỏ che kín lõi 60%, mở rộng ra vùng 90% (đầu/vai lộ ra) trước khi dự phòng lõi thô
+    val = _sample_region(0.20)
+    if val is None and exclude_boxes_xyxy:
+        val = _sample_region(0.05)
+    if val is None:
+        cx1, cx2 = x1 + bw * 0.20, x2 - bw * 0.20
+        cy1, cy2 = y1 + bh * 0.20, y2 - bh * 0.20
+        mx1 = max(0, min(dw - 1, int(round(cx1 * dw / ow))))
+        mx2 = max(mx1 + 1, min(dw, int(round(cx2 * dw / ow))))
+        my1 = max(0, min(dh - 1, int(round(cy1 * dh / oh))))
+        my2 = max(my1 + 1, min(dh, int(round(cy2 * dh / oh))))
+        patch = depth_map[my1:my2, mx1:mx2]
+        if patch.size == 0:
+            return None
         val = float(np.percentile(patch, percentile))
 
     if not np.isfinite(val) or val <= 1e-4:

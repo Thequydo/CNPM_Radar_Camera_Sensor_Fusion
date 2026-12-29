@@ -128,6 +128,7 @@ class MonitoringMixin:
         self._cam_vis_state = ("NORMAL", 100.0, 100.0)
         self._last_vis_check_t = 0.0
         self._raw_smoothed_targets = []
+        self._raw_fusion_targets = []
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
@@ -711,6 +712,7 @@ class MonitoringMixin:
         self.current_targets = []
         self.smoothed_targets = []
         self._raw_smoothed_targets = []
+        self._raw_fusion_targets = []
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
@@ -772,6 +774,7 @@ class MonitoringMixin:
         self.current_targets = []
         self.smoothed_targets = []
         self._raw_smoothed_targets = []
+        self._raw_fusion_targets = []
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
@@ -883,8 +886,8 @@ class MonitoringMixin:
                     st["speed"] = 0.0
                     st["closing"] = 0.0
             else:
-                # Đang di chuyển thật hoặc dịch chuyển >= 14 cm: bám nhanh theo mục tiêu
-                alpha_d = 0.32
+                # Đang di chuyển thật hoặc dịch chuyển >= 14 cm; nếu nhảy bậc >= 40 cm (đổi mục tiêu tiền cảnh) thì bám nhanh hơn
+                alpha_d = 0.65 if pos_delta >= 0.40 else 0.32
                 alpha_v = 0.25
                 st["x"] = alpha_d * raw_x + (1.0 - alpha_d) * st["x"]
                 st["y"] = alpha_d * raw_y + (1.0 - alpha_d) * st["y"]
@@ -967,15 +970,22 @@ class MonitoringMixin:
         for stale_id in [k for k in self._telemetry_ema.keys() if k not in active_ids]:
             del self._telemetry_ema[stale_id]
 
+        raw_fusion_targets = list(targets)
         smooth_targets = targets
         if not self._calibrated_replay:
+            if self.current_frame is not None and self.current_detections:
+                raw_fusion_targets = self.fusion_engine.deduplicate_radar_by_detections(
+                    raw_fusion_targets, self.current_detections, self.current_frame.shape[:2]
+                )
             smooth_targets = [self._smooth_target_for_ui(t) if t.valid else t for t in targets]
             if self.current_frame is not None and self.current_detections:
                 smooth_targets = self.fusion_engine.deduplicate_radar_by_detections(
                     smooth_targets, self.current_detections, self.current_frame.shape[:2]
                 )
 
-        # Giữ bản thô sau làm mượt cho FusionEngine ghép cặp với YOLO, rồi lọc bản hiển thị theo Người/Phương tiện
+        # Tách biệt: dùng dữ liệu Radar TRƯỚC bộ làm mượt UI cho FusionEngine quyết định ghép đối tượng,
+        # còn bản đã làm mượt chỉ dùng để hiển thị êm trên bản đồ 2D và bảng số KPI.
+        self._raw_fusion_targets = raw_fusion_targets
         self._raw_smoothed_targets = smooth_targets
         display_targets = self._filter_live_radar_targets_by_camera(smooth_targets, now_mono)
         self.current_targets = display_targets
@@ -1773,8 +1783,12 @@ class MonitoringMixin:
 
         last_rx = getattr(self, "_last_radar_rx_t", 0.0)
         radar_dt = (mono_now - last_rx) if last_rx > 0.0 else 0.0
+        is_sim = bool(hasattr(self, "check_sim") and self.check_sim.isChecked())
 
-        radar_for_fusion = getattr(self, "_raw_smoothed_targets", None) or self.smoothed_targets or self.current_targets
+        # Tách biệt luồng ghép: dùng dữ liệu Radar thô (chưa qua EMA UI) để quyết định ghép đối tượng tức thì;
+        # còn bản đã làm mượt dùng để hiển thị êm trên bản đồ 2D và bảng KPI.
+        radar_for_fusion = getattr(self, "_raw_fusion_targets", None) or getattr(self, "_raw_smoothed_targets", None) or self.smoothed_targets or self.current_targets
+        radar_for_display_pool = getattr(self, "_raw_smoothed_targets", None) or self.smoothed_targets or self.current_targets
         use_depth_now = bool(getattr(self, "depth_enabled", True)) and not self._calibrated_replay
         depth_ts_now = float(getattr(self, "current_depth_ts", 0.0))
         det_ts_now = float(getattr(self, "_last_det_frame_ts", 0.0)) or float(getattr(self, "_last_det_ready_t", 0.0))
@@ -1791,8 +1805,14 @@ class MonitoringMixin:
             depth_map=self.current_depth_map if use_depth_now else None,
             depth_ts=depth_ts_now if (use_depth_now and depth_ts_now > 0.0) else None,
             det_ts=det_ts_now if det_ts_now > 0.0 else None,
+            radar_ts=last_rx if last_rx > 0.0 else None,
         )
         self.current_fused_objects = fused_objects
+
+        # Nếu Radar quá hạn (> 0.30s) ở chế độ trực tiếp, xóa chấm Radar cũ trên bản đồ 2D để đồng bộ với Camera
+        radar_is_fresh = (last_rx > 0.0 and (mono_now - last_rx) <= 0.30)
+        if not is_sim and not self._calibrated_replay and last_rx > 0.0 and not radar_is_fresh:
+            radar_for_display_pool = []
 
         # Ghi nhận thời điểm Camera thấy Người/Phương tiện và các ID Radar khớp trực tiếp
         if detections:
@@ -1803,11 +1823,10 @@ class MonitoringMixin:
             if fo.is_associated and fo.detection is not None and fo.radar_target is not None:
                 self._verified_radar_ids[int(fo.id)] = mono_now
 
-        is_sim = bool(hasattr(self, "check_sim") and self.check_sim.isChecked())
         allow_radar_only = bool(getattr(self, "show_radar_only_obstacles", config_manager.get("show_radar_only_obstacles", False)))
         kept_radar_ids = None
         if not is_sim and not self._calibrated_replay and vis_state not in ("FOG_BLUR", "LOW_LIGHT"):
-            filtered_for_canvas = self._filter_live_radar_targets_by_camera(radar_for_fusion, mono_now)
+            filtered_for_canvas = self._filter_live_radar_targets_by_camera(radar_for_display_pool, mono_now)
             kept_radar_ids = {int(t.target_id) for t in filtered_for_canvas if getattr(t, "valid", False)}
             prev_ids = {int(t.target_id) for t in getattr(self, "smoothed_targets", []) if getattr(t, "valid", False)}
             self.current_targets = filtered_for_canvas

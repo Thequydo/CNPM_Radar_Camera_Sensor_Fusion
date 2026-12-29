@@ -9,6 +9,7 @@ sound_worker.py: Chạy trên luồng nền (Daemon Thread), không chặn giao 
 
 import io
 import math
+import queue
 import struct
 import sys
 import time
@@ -49,22 +50,96 @@ def build_beep_wav_bytes(freq: int = 1600, duration_ms: int = 150, sample_rate: 
 
 
 class SoundWorker:
-    """Luồng phát âm thanh cảnh báo độc lập không chặn giao diện"""
+    """Luồng phát âm thanh cảnh báo (WAV + tùy chọn giọng nói chỉ hướng SAPI) độc lập, không chặn giao diện"""
 
-    def __init__(self, is_muted: bool = False):
+    def __init__(self, is_muted: bool = False, voice_enabled: bool = False):
         self._is_muted = is_muted
+        self._voice_enabled = bool(voice_enabled)
         self._current_severity = AlertSeverity.SAFE
         self._running = True
         self._lock = threading.Lock()
         self._wav_cache = {}
+        self._voice_queue: "queue.Queue[str]" = queue.Queue(maxsize=2)
+        self._last_voice_t = 0.0
 
         self._thread = threading.Thread(target=self._worker_loop, daemon=True, name="SoundWorkerThread")
         self._thread.start()
+        self._voice_thread = None
 
     def set_severity(self, severity: str) -> None:
         """Cập nhật mức cảnh báo hiện tại từ AlertStateMachine"""
         with self._lock:
             self._current_severity = severity
+
+    def set_voice_enabled(self, enabled: bool) -> None:
+        with self._lock:
+            self._voice_enabled = bool(enabled)
+
+    def is_voice_enabled(self) -> bool:
+        with self._lock:
+            return self._voice_enabled
+
+    def announce_directional_alert(self, message: str, cooldown_sec: float = 3.2) -> None:
+        """Phát thông báo giọng nói chỉ hướng nguy hiểm (khởi tạo luồng SAPI lười biếng, có cooldown chống lặp)."""
+        if not message:
+            return
+        with self._lock:
+            if self._is_muted or not self._voice_enabled or not self._running:
+                return
+            now = time.monotonic()
+            if (now - self._last_voice_t) < cooldown_sec:
+                return
+            self._last_voice_t = now
+            if self._voice_thread is None or not self._voice_thread.is_alive():
+                self._voice_thread = threading.Thread(target=self._voice_loop, daemon=True, name="VoiceAlertThread")
+                self._voice_thread.start()
+        try:
+            if self._voice_queue.full():
+                try:
+                    self._voice_queue.get_nowait()
+                except queue.Empty:
+                    pass
+            self._voice_queue.put_nowait(str(message))
+        except Exception:
+            pass
+
+    def _voice_loop(self) -> None:
+        speaker = None
+        com_inited = False
+        try:
+            import pythoncom
+            import win32com.client
+            pythoncom.CoInitialize()
+            com_inited = True
+            speaker = win32com.client.Dispatch("SAPI.SpVoice")
+            speaker.Rate = 1
+            speaker.Volume = 100
+        except Exception:
+            speaker = None
+
+        while self._running:
+            try:
+                msg = self._voice_queue.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            if not self._running:
+                break
+            with self._lock:
+                if self._is_muted or not self._voice_enabled:
+                    continue
+            if speaker is not None:
+                try:
+                    speaker.Speak(msg, 1)  # SVSFlagsAsync = 1 (không chặn luồng)
+                except Exception:
+                    pass
+
+        speaker = None
+        if com_inited:
+            try:
+                import pythoncom
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
 
     def set_muted(self, muted: bool) -> None:
         """Bật / tắt chế độ im lặng (Mute)"""

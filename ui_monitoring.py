@@ -32,6 +32,7 @@ from radar_parser import RadarWorker, RadarTarget, get_available_ports
 from camera_worker import CameraWorker, get_available_cameras
 from simulation_player import SimulationPlayer, SessionRecorder
 from detector_worker import DetectorWorker, Detection
+from depth_worker import DepthWorker, RadarDepthCalibrator
 from fusion_engine import (
     FusionEngine, FusedObject, draw_fused_annotations,
     assess_camera_visibility, apply_fog_simulation
@@ -62,12 +63,56 @@ class MonitoringMixin:
         self.camera_worker = CameraWorker(source=0, flip_horizontal=cam_flip, target_width=1280, target_height=720, target_fps=30)
         self.camera_worker.frame_ready.connect(self._on_camera_frame_captured)
 
-        # Bộ nhận diện đối tượng YOLOv8n (ONNX Runtime)
-        model_path = str(config_manager.get("detector_model_path", "models/yolov8n.onnx"))
+        # Bộ nhận diện đối tượng YOLO-World Medium / YOLOv8n (ONNX Runtime) - hỗ trợ tăng tốc GPU RTX 4060
+        model_path = str(config_manager.get("detector_model_path", "models/yolov8m-worldv2.onnx"))
+        if not os.path.exists(model_path):
+            meipass = getattr(sys, "_MEIPASS", None)
+            cand_m = os.path.join(meipass, model_path) if meipass else ""
+            if not (cand_m and os.path.exists(cand_m)):
+                # Nếu người dùng vẫn còn cấu hình cũ yolov8s-worldv2.onnx -> tự động nâng lên yolov8m-worldv2.onnx
+                upgraded = "models/yolov8m-worldv2.onnx"
+                cand_u = os.path.join(meipass, upgraded) if meipass else ""
+                if os.path.exists(upgraded) or (cand_u and os.path.exists(cand_u)):
+                    model_path = upgraded
+                else:
+                    model_path = "models/yolov8n.onnx"
         conf_th = float(config_manager.get("detector_conf_threshold", 0.50))
         iou_th = float(config_manager.get("detector_iou_threshold", 0.45))
-        self.detector_worker = DetectorWorker(model_path=model_path, conf_thresh=conf_th, iou_thresh=iou_th)
+        detect_all = bool(config_manager.get("detect_all_obstacles", True))
+        use_gpu = bool(config_manager.get("use_gpu", True))
+        gpu_dev_id = int(config_manager.get("gpu_device_id", 0))
+        depth_enabled = bool(config_manager.get("depth_enabled", True))
+        depth_model_path = str(config_manager.get("depth_model_path", "models/depth_anything_v2_small_fp16.onnx"))
+        self.detect_all_obstacles = detect_all
+        self.show_radar_only_obstacles = bool(config_manager.get("show_radar_only_obstacles", True))
+        self.use_gpu = use_gpu
+        self.depth_enabled = depth_enabled
+        self.current_depth_map = None
+        self._depth_latency_ema = 0.0
+        self.depth_calibrator = RadarDepthCalibrator(ema_alpha=0.25, max_age_sec=15.0)
+        self._ai_latency_ema = 0.0
+        self._last_gpu_badge_t = 0.0
+        self.detector_worker = DetectorWorker(
+            model_path=model_path,
+            conf_thresh=conf_th,
+            iou_thresh=iou_th,
+            detect_all_obstacles=detect_all,
+            use_gpu=use_gpu,
+            gpu_device_id=gpu_dev_id,
+        )
         self.detector_worker.detections_ready.connect(self._on_detections_ready)
+
+        # Bộ ước lượng độ sâu đơn ảnh Depth Anything V2 Small (chạy GPU ~8Hz, hiệu chuẩn tỉ lệ mét theo Radar)
+        self.depth_worker = DepthWorker(
+            model_path=depth_model_path,
+            input_size=224,
+            use_gpu=use_gpu,
+            gpu_device_id=gpu_dev_id,
+            min_interval_sec=0.12,
+        )
+        self.depth_worker.set_enabled(depth_enabled)
+        self.depth_worker.depth_ready.connect(self._on_depth_map_ready)
+        self._refresh_ai_device_badge()
 
         # Bộ máy Sensor Fusion kết hợp Radar & Camera
         self.fusion_engine = FusionEngine(
@@ -85,6 +130,9 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
+        self.current_depth_map = None
+        if hasattr(self, "depth_calibrator"):
+            self.depth_calibrator.reset()
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         self._reset_peak_incident_snapshot()
@@ -438,6 +486,9 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
+        self.current_depth_map = None
+        if hasattr(self, "depth_calibrator"):
+            self.depth_calibrator.reset()
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         self._reset_live_incident_state()
@@ -501,6 +552,8 @@ class MonitoringMixin:
 
             self.camera_worker.start()
             self.detector_worker.start()
+            if hasattr(self, "depth_worker") and self.depth_worker.is_ready:
+                self.depth_worker.start()
             self.radar_worker.start()
 
         self.btn_start.setEnabled(False)
@@ -595,42 +648,51 @@ class MonitoringMixin:
         has_rcs_assist: bool = False,
         has_radar_only: bool = False,
     ) -> None:
-        """Cập nhật nhãn trạng thái ghép cặp ở màn hình giám sát."""
+        """Cập nhật nhãn trạng thái ghép cặp ở màn hình giám sát (cache để tránh gọi setStyleSheet 30 lần/giây)."""
         if not hasattr(self, "fusion_mode_badge"):
             return
-        self.fusion_mode_badge.setVisible(True)
         if camera_degraded and has_radar:
-            self.fusion_mode_badge.setText("Dự phòng: Ưu tiên Radar (Camera mờ/tối)")
-            self.fusion_mode_badge.setStyleSheet(
+            key = "degraded"
+            text = "Dự phòng: Ưu tiên Radar (Camera mờ/tối)"
+            style = (
                 "background-color: #78350F; color: #FCD34D; border: 1px solid #D97706; "
                 "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
             )
         elif has_rcs_assist:
-            self.fusion_mode_badge.setText("Giữ dấu Camera (Che khuất RCS)")
-            self.fusion_mode_badge.setStyleSheet(
+            key = "rcs"
+            text = "Giữ dấu Camera (Che khuất RCS)"
+            style = (
                 "background-color: #713F12; color: #FDE047; border: 1px solid #EAB308; "
                 "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
             )
         elif has_radar_only:
-            self.fusion_mode_badge.setText("Radar độc lập (Camera mờ/chói)")
-            self.fusion_mode_badge.setStyleSheet(
+            key = "radar_only"
+            text = "Vật cản Radar độc lập (Cột / Cây / Vật lạ)"
+            style = (
                 "background-color: #78350F; color: #FCD34D; border: 1px solid #D97706; "
                 "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
             )
         else:
             if self._calibrated_replay:
-                label = (
+                text = (
                     "Dữ liệu mô phỏng ước lượng từ video"
                     if self.sim_player.video_estimate
                     else "Phát lại nuScenes · Hiệu chuẩn và nhãn gốc"
                 )
             else:
-                label = "Ghép cặp: Mahalanobis + Hungarian"
-            self.fusion_mode_badge.setText(label)
-            self.fusion_mode_badge.setStyleSheet(
+                text = "Ghép cặp: Mahalanobis + Hungarian"
+            key = f"normal:{text}"
+            style = (
                 "background-color: #0F2942; color: #7DD3FC; border: 1px solid #0284C7; "
                 "border-radius: 4px; padding: 4px 10px; font-size: 11px; font-weight: 700;"
             )
+
+        if getattr(self, "_last_fusion_badge_key", None) == key:
+            return
+        self._last_fusion_badge_key = key
+        self.fusion_mode_badge.setVisible(True)
+        self.fusion_mode_badge.setText(text)
+        self.fusion_mode_badge.setStyleSheet(style)
 
     def _on_sim_loop_restarted(self):
         """Reset trạng thái cảnh báo và sự cố khi video mô phỏng lặp lại từ đầu."""
@@ -649,6 +711,9 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
+        self.current_depth_map = None
+        if hasattr(self, "depth_calibrator"):
+            self.depth_calibrator.reset()
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         if hasattr(self, "radar_canvas"):
@@ -689,8 +754,13 @@ class MonitoringMixin:
             self.camera_worker.stop()
         if hasattr(self, 'detector_worker') and self.detector_worker.isRunning():
             self.detector_worker.stop()
+        if hasattr(self, 'depth_worker') and self.depth_worker.isRunning():
+            self.depth_worker.stop()
         if hasattr(self, 'radar_worker') and self.radar_worker.isRunning():
             self.radar_worker.stop()
+        self.current_depth_map = None
+        if hasattr(self, "depth_calibrator"):
+            self.depth_calibrator.reset()
 
         if hasattr(self, "combo_sim_scenario"):
             self.combo_sim_scenario.setEnabled(True)
@@ -703,6 +773,9 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
+        self.current_depth_map = None
+        if hasattr(self, "depth_calibrator"):
+            self.depth_calibrator.reset()
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         self.current_detections = []
@@ -762,6 +835,10 @@ class MonitoringMixin:
         if hasattr(self, 'status_reason_label'):
             self.status_reason_label.setText("Hệ thống đã dừng giám sát")
         if hasattr(self, 'status_banner'):
+            self._last_banner_style_state = None
+            self._last_reason_txt = None
+            self._last_obs_count = None
+            self._last_fusion_badge_key = None
             self.status_banner.setText("CHƯA GIÁM SÁT")
             self.status_banner.setStyleSheet("background-color: #334155; color: #94A3B8; border: 1px solid #475569; border-radius: 4px; padding: 5px 16px; font-weight: 800; font-size: 14px;")
             self.status_banner.setToolTip("Trạng thái: Hệ thống đang dừng - Chưa kích hoạt cảm biến")
@@ -831,7 +908,13 @@ class MonitoringMixin:
         )
 
     def _filter_live_radar_targets_by_camera(self, targets, now_mono: float):
-        """Ở chế độ thực tế khi Camera rõ nét, chỉ hiện mục tiêu Radar khi Camera thấy Người/Phương tiện (tránh chấm ma khi phòng trống)."""
+        """
+        Lọc mục tiêu Radar ở chế độ thực tế:
+        - Giữ toàn bộ mục tiêu đã khớp với đối tượng YOLO trên Camera (80 lớp COCO).
+        - Khi bật chế độ vật cản Radar độc lập (show_radar_only_obstacles): vẫn giữ các vật cản lạ
+          (cột điện, thân cây, rào chắn, đồ vật ngoài tập COCO) đã được bám vết chắc chắn (age >= 5)
+          khi đang di chuyển, đã hiệu chuẩn nền, hoặc nằm gần ngay trước hành lang radar (<= 2.2m, |x| <= 1.2m).
+        """
         is_sim = bool(hasattr(self, "check_sim") and self.check_sim.isChecked())
         if is_sim or self._calibrated_replay or getattr(self, "current_frame", None) is None:
             return targets
@@ -845,12 +928,29 @@ class MonitoringMixin:
         for tid in stale_v:
             del verified[tid]
         has_recent_cam_object = (now_mono - float(getattr(self, "_last_cam_det_t", 0.0))) <= 0.8
-        if not has_recent_cam_object and not verified:
-            return []
-        # Nếu đã có mục tiêu khớp trực tiếp với Camera thì ưu tiên giữ chúng; nếu Radar đặt lệch góc nên chưa khớp pixel nhưng Camera đang thấy Người/Xe thì vẫn hiện chấm Radar
-        if verified:
-            return [t for t in targets if getattr(t, "valid", False) and (int(t.target_id) in verified or has_recent_cam_object)]
-        return [t for t in targets if getattr(t, "valid", False)]
+        allow_radar_only = bool(getattr(self, "show_radar_only_obstacles", config_manager.get("show_radar_only_obstacles", True)))
+        bg_fn = getattr(self, "_get_bg_points_count", None)
+        has_bg_calib = bool(bg_fn() > 0) if callable(bg_fn) else False
+
+        kept = []
+        for t in targets:
+            if not getattr(t, "valid", False):
+                continue
+            tid = int(t.target_id)
+            if tid in verified or has_recent_cam_object:
+                kept.append(t)
+                continue
+            if allow_radar_only:
+                age = int(getattr(t, "age_frames", 0) or 0)
+                closing = abs(float(getattr(t, "closing_speed_mps", 0.0) or 0.0))
+                spd = abs(float(getattr(t, "speed_kmh", 0.0) or 0.0))
+                dist = float(getattr(t, "distance_m", 99.0))
+                lat_x = abs(float(getattr(t, "x_m", 99.0)))
+                is_moving = (closing >= 0.30 or spd >= 1.2)
+                is_close_front = (dist <= 2.2 and lat_x <= 1.2)
+                if age >= 5 and (is_moving or has_bg_calib or is_close_front):
+                    kept.append(t)
+        return kept
 
     def _on_radar_targets_ready(self, targets):
         now_mono = time.monotonic()
@@ -973,8 +1073,15 @@ class MonitoringMixin:
                 "</div>"
             )
 
+    def _resolve_target_display_name(self, target_id: int) -> str:
+        """Lấy tên đối tượng thực tế đã hợp nhất (vd: Cặp / Balo, Người, Ô tô) hoặc Vật cản (Radar)."""
+        for obj in getattr(self, "current_fused_objects", []):
+            if obj.id == target_id and obj.is_associated and obj.detection is not None:
+                return str(obj.detection.class_name)
+        return "Vật cản (Radar)"
+
     def _update_telemetry_label(self, t, is_nearest=False, smooth_list=None):
-        """Hiển thị thông số dạng thẻ KPI công nghiệp chuẩn Người vận hành"""
+        """Hiển thị thông số dạng thẻ KPI công nghiệp chuẩn Người vận hành (ghi rõ tên vật thể đã đo)"""
         target_sev = self.alert_state_machine.evaluate_target(t)
         if target_sev == AlertSeverity.DANGER:
             threat_color = "#E74C3C"
@@ -1004,7 +1111,8 @@ class MonitoringMixin:
             ttc_margin = "8px"
             ttc_color = "#94A3B8"
 
-        target_title = f"Đối tượng {t.target_id} (Gần nhất)" if is_nearest else f"Đối tượng {t.target_id}"
+        obj_name = self._resolve_target_display_name(t.target_id)
+        target_title = f"{obj_name} · #{t.target_id} (Gần nhất)" if is_nearest else f"{obj_name} · #{t.target_id}"
 
         # Danh sách nhỏ cho mọi đối tượng hợp lệ
         source_targets = smooth_list if smooth_list is not None else getattr(self, "current_targets", [])
@@ -1024,9 +1132,10 @@ class MonitoringMixin:
                     vt_c = "#2ECC71"
                     vt_short_sev = "An toàn"
                 vt_spd = format_operator_speed(vt.speed_kmh, getattr(vt, "closing_speed_mps", None))
+                vt_name = self._resolve_target_display_name(vt.target_id)
                 sub_list_html += (
                     f"<div style='margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'>"
-                    f"<b style='color: #F1F5F9;'>Đối tượng {vt.target_id}:</b> {vt.distance_m:.2f}m &nbsp;|&nbsp; {vt_spd} &nbsp;|&nbsp; "
+                    f"<b style='color: #F1F5F9;'>{vt_name} (#{vt.target_id}):</b> {vt.distance_m:.2f}m &nbsp;|&nbsp; {vt_spd} &nbsp;|&nbsp; "
                     f"<span style='color: {vt_c}; font-weight: 600;'>{vt_short_sev}</span>"
                     f"</div>"
                 )
@@ -1108,8 +1217,30 @@ class MonitoringMixin:
         if hasattr(self, "cam_group"):
             self.cam_group.setStyleSheet("")
 
+    def _direction_label_for_target(self, target) -> str:
+        """Xác định hướng nguy hiểm trực quan (bên TRÁI / phía TRƯỚC / bên PHẢI) theo tọa độ Radar đã đồng bộ Camera."""
+        if target is None:
+            return "phía TRƯỚC"
+        inv_x = bool(getattr(self.fusion_engine, "invert_radar_x", True)) if hasattr(self, "fusion_engine") else True
+        raw_x = float(getattr(target, "x_m", getattr(target, "x", 0.0)))
+        raw_y = max(0.05, float(getattr(target, "y_m", getattr(target, "y", 1.0))))
+        eff_x = -raw_x if (inv_x and not self._calibrated_replay) else raw_x
+        ang_deg = math.degrees(math.atan2(eff_x, raw_y))
+        if ang_deg <= -12.0:
+            return "bên TRÁI"
+        if ang_deg >= 12.0:
+            return "bên PHẢI"
+        return "phía TRƯỚC"
+
+    def _on_depth_map_ready(self, depth_map: np.ndarray, latency_ms: float):
+        """Nhận bản đồ độ sâu tương đối mới nhất từ DepthWorker (GPU ~8Hz)."""
+        self.current_depth_map = depth_map
+        if latency_ms > 0.0:
+            prev = float(getattr(self, "_depth_latency_ema", 0.0))
+            self._depth_latency_ema = latency_ms if prev <= 0.0 else (0.25 * latency_ms + 0.75 * prev)
+
     def _evaluate_collision_risk(self):
-        """Đánh giá trạng thái an toàn qua AlertStateMachine và gom sự cố IncidentAggregator (Giai đoạn 2 & 8)"""
+        """Đánh giá trạng thái an toàn qua AlertStateMachine, cảnh báo chỉ hướng và gom sự cố IncidentAggregator"""
         mono_now = time.monotonic()
         alert_state, primary_target, latency_ms = self.alert_state_machine.evaluate(
             self.current_targets, timestamp=mono_now
@@ -1119,77 +1250,91 @@ class MonitoringMixin:
         if hasattr(self, "radar_canvas"):
             self.radar_canvas.set_primary_alert(alert_state, self._last_primary_target_id)
 
+        primary_name = self._resolve_target_display_name(primary_target.target_id) if primary_target is not None else "Vật cản"
+        dir_txt = self._direction_label_for_target(primary_target)
+
         if alert_state == AlertSeverity.DANGER:
-            self.status_banner.setText("BÁO ĐỘNG")
-            self.status_banner.setToolTip("Mức độ: Nguy cơ va chạm cao - Báo động khẩn cấp")
-            self.status_banner.setStyleSheet("background-color: #7F1D1D; color: #FCA5A5; border: 1px solid #DC2626; border-radius: 4px; padding: 4px 16px; font-weight: 700; font-size: 13px;")
+            if getattr(self, "_last_banner_style_state", None) != AlertSeverity.DANGER:
+                self._last_banner_style_state = AlertSeverity.DANGER
+                self.status_banner.setText("BÁO ĐỘNG")
+                self.status_banner.setToolTip("Mức độ: Nguy cơ va chạm cao - Báo động khẩn cấp")
+                self.status_banner.setStyleSheet("background-color: #7F1D1D; color: #FCA5A5; border: 1px solid #DC2626; border-radius: 4px; padding: 4px 16px; font-weight: 700; font-size: 13px;")
             if hasattr(self, 'status_reason_label'):
                 if primary_target:
                     ttc_part = f", TTC = {primary_target.ttc_sec:.1f} s" if (primary_target.ttc_sec is not None and primary_target.ttc_sec > 0) else ""
                     if primary_target.distance_m < self.danger_dist:
-                        self.status_reason_label.setText(
-                            f"Đối tượng {primary_target.target_id} cách {primary_target.distance_m:.2f} m, nhỏ hơn ngưỡng nguy cơ {self.danger_dist:.1f} m{ttc_part}"
+                        reason_txt = (
+                            f"{primary_name} {dir_txt} cách {primary_target.distance_m:.2f} m, nhỏ hơn ngưỡng nguy cơ {self.danger_dist:.1f} m{ttc_part}"
                         )
                     else:
-                        self.status_reason_label.setText(
-                            f"Đối tượng {primary_target.target_id} cách {primary_target.distance_m:.2f} m đang tiến lại gần{ttc_part}"
+                        reason_txt = (
+                            f"{primary_name} {dir_txt} cách {primary_target.distance_m:.2f} m đang tiến lại gần{ttc_part}"
                         )
                 else:
-                    self.status_reason_label.setText(f"Có đối tượng trong cự ly nguy cơ (< {self.danger_dist:.1f} m)")
+                    reason_txt = f"Có đối tượng {dir_txt} trong cự ly nguy cơ (< {self.danger_dist:.1f} m)"
+                if getattr(self, "_last_reason_txt", None) != reason_txt:
+                    self._last_reason_txt = reason_txt
+                    self.status_reason_label.setText(reason_txt)
             self.current_flash_color = "#E74C3C"
             if not self.flash_timer.isActive():
                 self.flash_timer.start(300)
         elif alert_state == AlertSeverity.WARN:
-            self.status_banner.setText("CẢNH BÁO")
-            self.status_banner.setToolTip("Mức độ: Có đối tượng trong vùng cảnh báo")
-            self.status_banner.setStyleSheet("background-color: #78350F; color: #FCD34D; border: 1px solid #D97706; border-radius: 4px; padding: 4px 16px; font-weight: 700; font-size: 13px;")
+            if getattr(self, "_last_banner_style_state", None) != AlertSeverity.WARN:
+                self._last_banner_style_state = AlertSeverity.WARN
+                self.status_banner.setText("CẢNH BÁO")
+                self.status_banner.setToolTip("Mức độ: Có đối tượng trong vùng cảnh báo")
+                self.status_banner.setStyleSheet("background-color: #78350F; color: #FCD34D; border: 1px solid #D97706; border-radius: 4px; padding: 4px 16px; font-weight: 700; font-size: 13px;")
             if hasattr(self, 'status_reason_label'):
                 if primary_target:
                     if primary_target.distance_m < self.warn_dist:
-                        self.status_reason_label.setText(
-                            f"Đối tượng {primary_target.target_id} cách {primary_target.distance_m:.2f} m, nhỏ hơn ngưỡng an toàn {self.warn_dist:.1f} m"
+                        reason_txt = (
+                            f"{primary_name} {dir_txt} cách {primary_target.distance_m:.2f} m, nhỏ hơn ngưỡng an toàn {self.warn_dist:.1f} m"
                         )
                     else:
                         ttc_part = f" (TTC = {primary_target.ttc_sec:.1f} s)" if (primary_target.ttc_sec is not None and primary_target.ttc_sec > 0) else ""
-                        self.status_reason_label.setText(
-                            f"Đối tượng {primary_target.target_id} cách {primary_target.distance_m:.2f} m đang tiến lại gần{ttc_part}"
+                        reason_txt = (
+                            f"{primary_name} {dir_txt} cách {primary_target.distance_m:.2f} m đang tiến lại gần{ttc_part}"
                         )
                 else:
-                    self.status_reason_label.setText(f"Có đối tượng trong vùng cảnh báo (< {self.warn_dist:.1f} m)")
+                    reason_txt = f"Có đối tượng {dir_txt} trong vùng cảnh báo (< {self.warn_dist:.1f} m)"
+                if getattr(self, "_last_reason_txt", None) != reason_txt:
+                    self._last_reason_txt = reason_txt
+                    self.status_reason_label.setText(reason_txt)
             self.current_flash_color = "#F39C12"
             if not self.flash_timer.isActive():
                 self.flash_timer.start(500)
         else:
-            self.status_banner.setText("AN TOÀN")
-            self.status_banner.setToolTip("Mức độ: An toàn - Không có nguy cơ")
-            self.status_banner.setStyleSheet("background-color: #064E3B; color: #34D399; border: 1px solid #059669; border-radius: 4px; padding: 4px 16px; font-weight: 700; font-size: 13px;")
+            if getattr(self, "_last_banner_style_state", None) != AlertSeverity.SAFE:
+                self._last_banner_style_state = AlertSeverity.SAFE
+                self.status_banner.setText("AN TOÀN")
+                self.status_banner.setToolTip("Mức độ: An toàn - Không có nguy cơ")
+                self.status_banner.setStyleSheet("background-color: #064E3B; color: #34D399; border: 1px solid #059669; border-radius: 4px; padding: 4px 16px; font-weight: 700; font-size: 13px;")
             if hasattr(self, 'status_reason_label'):
-                self.status_reason_label.setText("Không phát hiện nguy cơ va chạm trong vùng quét cảm biến")
+                reason_txt = "Không phát hiện nguy cơ va chạm trong vùng quét cảm biến"
+                if getattr(self, "_last_reason_txt", None) != reason_txt:
+                    self._last_reason_txt = reason_txt
+                    self.status_reason_label.setText(reason_txt)
             if self.flash_timer.isActive():
                 self.flash_timer.stop()
                 self._reset_camera_border()
 
-        # Phát âm thanh trên luồng riêng
+        # Phát âm thanh (WAV + tùy chọn giọng nói chỉ hướng) trên luồng riêng
         if hasattr(self, "sound_worker"):
             self.sound_worker.set_severity(alert_state)
+            if alert_state == AlertSeverity.DANGER and primary_target is not None:
+                self.sound_worker.announce_directional_alert(
+                    f"Cảnh báo va chạm {dir_txt}, {primary_name} cách {primary_target.distance_m:.1f} mét"
+                )
 
-        # Cập nhật gom sự cố (kèm loại đối tượng thực tế từ Camera/Fusion & ghi chú nếu vào vùng mù)
-        detected_obj_type = "Chưa xác định"
+        # Cập nhật gom sự cố (gắn chính xác loại đối tượng đã ghép cặp hoặc 'Vật cản (Radar)' nếu là vật thể lạ)
+        detected_obj_type = "Vật cản (Radar)"
         if primary_target is not None and getattr(primary_target, "detection", None) is not None:
             detected_obj_type = primary_target.detection.class_name
-        elif hasattr(self, "current_fused_objects") and self.current_fused_objects:
-            if primary_target is not None:
-                for fo in self.current_fused_objects:
-                    if fo.id == primary_target.target_id and fo.detection:
-                        detected_obj_type = fo.detection.class_name
-                        break
-            if detected_obj_type == "Chưa xác định":
-                for fo in self.current_fused_objects:
-                    if fo.detection:
-                        detected_obj_type = fo.detection.class_name
-                        break
-        if detected_obj_type == "Chưa xác định" and getattr(self, "current_detections", None):
-            detected_obj_type = self.current_detections[0].class_name
+        elif hasattr(self, "current_fused_objects") and self.current_fused_objects and primary_target is not None:
+            for fo in self.current_fused_objects:
+                if fo.id == primary_target.target_id and fo.is_associated and fo.detection is not None:
+                    detected_obj_type = fo.detection.class_name
+                    break
 
         inc_note = "mục tiêu vào vùng mù" if getattr(self.alert_state_machine, "blind_zone_active", False) else ""
         should_snapshot, completed_incident = self.incident_aggregator.update(
@@ -1468,27 +1613,35 @@ class MonitoringMixin:
         ):
             frame = apply_fog_simulation(frame)
         self.current_frame = frame
+        if hasattr(self, 'depth_worker') and self.depth_worker.isRunning() and getattr(self, 'depth_enabled', True):
+            self.depth_worker.push_frame(frame)
         if hasattr(self, 'detector_worker') and self.detector_worker.isRunning():
             self.detector_worker.push_frame(frame)
-            try:
-                small = cv2.resize(frame, (320, 180), interpolation=cv2.INTER_NEAREST)
-                curr_gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-            except Exception:
-                curr_gray = None
-
-            if (
-                curr_gray is not None
-                and self._prev_flow_gray is not None
-                and self.current_detections
-                and not self._detections_fresh
-            ):
-                self.current_detections = self._propagate_detections_lk(
-                    self._prev_flow_gray, curr_gray, self.current_detections, frame.shape[:2]
-                )
+            # Chỉ nội suy Optical Flow khi chạy CPU chậm (> 95ms chưa có kết quả YOLO mới),
+            # và KHÔNG ghi đè tích lũy vào self.current_detections để tránh trôi/rung khung khi đứng yên trên GPU.
+            now_m = time.monotonic()
+            det_is_recent = (
+                self._detections_fresh
+                or getattr(self.detector_worker, "is_gpu_active", False)
+                or ((now_m - float(getattr(self, "_last_det_ready_t", 0.0))) < 0.095)
+            )
+            render_dets = self.current_detections
+            if self.current_detections and not det_is_recent:
+                try:
+                    small = cv2.resize(frame, (320, 180), interpolation=cv2.INTER_NEAREST)
+                    curr_gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+                except Exception:
+                    curr_gray = None
+                if curr_gray is not None and self._prev_flow_gray is not None:
+                    render_dets = self._propagate_detections_lk(
+                        self._prev_flow_gray, curr_gray, self.current_detections, frame.shape[:2]
+                    )
+                self._prev_flow_gray = curr_gray
+            else:
+                self._prev_flow_gray = None
 
             self._detections_fresh = False
-            self._prev_flow_gray = curr_gray
-            self._render_fused_frame(frame, self.current_detections)
+            self._render_fused_frame(frame, render_dets)
         else:
             self._display_raw_frame(frame)
 
@@ -1616,6 +1769,7 @@ class MonitoringMixin:
         radar_dt = (mono_now - last_rx) if last_rx > 0.0 else 0.0
 
         radar_for_fusion = getattr(self, "_raw_smoothed_targets", None) or self.smoothed_targets or self.current_targets
+        use_depth_now = bool(getattr(self, "depth_enabled", True)) and not self._calibrated_replay
         fused_objects = self.fusion_engine.fuse(
             radar_targets=radar_for_fusion,
             detections=detections,
@@ -1625,7 +1779,9 @@ class MonitoringMixin:
             danger_dist_m=self.danger_dist,
             danger_ttc_s=self.danger_ttc,
             radar_dt_sec=radar_dt,
-            now_ts=mono_now
+            now_ts=mono_now,
+            depth_map=self.current_depth_map if use_depth_now else None,
+            depth_calibrator=self.depth_calibrator if use_depth_now else None,
         )
         self.current_fused_objects = fused_objects
 
@@ -1639,25 +1795,50 @@ class MonitoringMixin:
                 self._verified_radar_ids[int(fo.id)] = mono_now
 
         is_sim = bool(hasattr(self, "check_sim") and self.check_sim.isChecked())
+        allow_radar_only = bool(getattr(self, "show_radar_only_obstacles", config_manager.get("show_radar_only_obstacles", True)))
+        kept_radar_ids = None
         if not is_sim and not self._calibrated_replay and vis_state not in ("FOG_BLUR", "LOW_LIGHT"):
             filtered_for_canvas = self._filter_live_radar_targets_by_camera(radar_for_fusion, mono_now)
+            kept_radar_ids = {int(t.target_id) for t in filtered_for_canvas if getattr(t, "valid", False)}
+            prev_ids = {int(t.target_id) for t in getattr(self, "smoothed_targets", []) if getattr(t, "valid", False)}
             self.smoothed_targets = filtered_for_canvas
-            if hasattr(self, "radar_canvas"):
+            # Chỉ vẽ lại RadarCanvas từ luồng Camera khi danh sách ID thay đổi (bình thường đã vẽ ở nhịp 10Hz của Radar)
+            if hasattr(self, "radar_canvas") and kept_radar_ids != prev_ids:
                 self.radar_canvas.update_targets(filtered_for_canvas)
 
+        # Đồng bộ hóa các đối tượng RADAR_ONLY hiển thị trên Camera với danh sách đã lọc trên Radar 2D
+        draw_objects = []
+        for fo in fused_objects:
+            if getattr(fo, "sensor_mode", "") == "RADAR_ONLY" and kept_radar_ids is not None:
+                if int(fo.id) not in kept_radar_ids:
+                    continue
+            draw_objects.append(fo)
+
         has_radar = bool(self.smoothed_targets if (not is_sim and vis_state not in ("FOG_BLUR", "LOW_LIGHT")) else radar_for_fusion)
-        has_rcs_assist = any(getattr(f, "sensor_mode", "") == "RCS_ASSIST" for f in fused_objects)
+        has_rcs_assist = any(getattr(f, "sensor_mode", "") == "RCS_ASSIST" for f in draw_objects)
+        has_radar_only_vis = bool(
+            allow_radar_only
+            and not is_sim
+            and any(getattr(f, "sensor_mode", "") == "RADAR_ONLY" for f in draw_objects)
+        )
         self._refresh_fusion_mode_badge(
             camera_degraded=camera_degraded,
             has_radar=has_radar,
             has_rcs_assist=has_rcs_assist,
+            has_radar_only=has_radar_only_vis,
         )
 
         if not is_sim and vis_state not in ("FOG_BLUR", "LOW_LIGHT"):
-            obs_count = len([f for f in fused_objects if f.is_associated or getattr(f, "sensor_mode", "") == "RCS_ASSIST"])
+            obs_count = len([
+                f for f in draw_objects
+                if f.is_associated
+                or getattr(f, "sensor_mode", "") == "RCS_ASSIST"
+                or (allow_radar_only and getattr(f, "sensor_mode", "") == "RADAR_ONLY")
+            ])
         else:
-            obs_count = len([f for f in fused_objects if f.is_associated or f.radar_target is not None or getattr(f, "sensor_mode", "") == "RCS_ASSIST"])
-        if hasattr(self, 'obstacle_count_label'):
+            obs_count = len([f for f in draw_objects if f.is_associated or f.radar_target is not None or getattr(f, "sensor_mode", "") == "RCS_ASSIST"])
+        if hasattr(self, 'obstacle_count_label') and getattr(self, "_last_obs_count", None) != obs_count:
+            self._last_obs_count = obs_count
             self.obstacle_count_label.setText(f"Đối tượng trong vùng quét: {obs_count}")
 
         calib_on = bool(
@@ -1667,19 +1848,61 @@ class MonitoringMixin:
         )
         annotated = draw_fused_annotations(
             frame,
-            fused_objects,
+            draw_objects,
             selected_target_id=self.selected_target_id,
             camera_degraded=camera_degraded,
             calibration_overlay=calib_on,
             show_camera_only=True,
+            show_radar_only_obstacles=(allow_radar_only and not is_sim),
         )
 
         self._present_frame_to_view(annotated)
+
+    def _refresh_ai_device_badge(self, latency_ms: float = 0.0):
+        """Cập nhật chip hiển thị mô hình AI (YOLO-World / YOLOv8n), thiết bị (GPU RTX 4060 / CPU) và độ trễ."""
+        if not hasattr(self, "gpu_status_label") or not hasattr(self, "detector_worker"):
+            return
+        is_gpu = bool(getattr(self.detector_worker, "is_gpu_active", False))
+        dev_lbl = getattr(self.detector_worker, "device_label", "CPU")
+        model_lbl = getattr(self.detector_worker, "model_short_name", "YOLOv8n")
+        provider = getattr(self.detector_worker.detector, "active_provider", "CPUExecutionProvider")
+        dot_color = "#2ECC71" if is_gpu else "#F59E0B"
+        lat_txt = f" · {latency_ms:.1f}ms" if latency_ms > 0.0 else ""
+        depth_ready = bool(getattr(self, "depth_enabled", False) and hasattr(self, "depth_worker") and self.depth_worker.is_ready)
+        depth_tag = " + Depth" if depth_ready else ""
+        self.gpu_status_label.setText(f"<font color='{dot_color}'>●</font> {model_lbl}{depth_tag}: {dev_lbl}{lat_txt}")
+        self.gpu_status_label.setToolTip(
+            f"Mô hình nhận diện: {model_lbl}\n"
+            f"Ước lượng độ sâu Depth Anything V2: {'Bật' if depth_ready else 'Tắt'}\n"
+            f"Bộ thực thi ONNX Runtime: {provider}\n"
+            f"Thiết bị: {dev_lbl}" + (f"\nĐộ trễ suy luận trung bình: {latency_ms:.1f} ms" if latency_ms > 0.0 else "")
+        )
+        if hasattr(self, "lbl_perf_diag") and latency_ms > 0.0:
+            depth_lat = float(getattr(self, "_depth_latency_ema", 0.0))
+            depth_line = (
+                f"• Ước lượng độ sâu: Depth Anything V2 Small FP16 (<b>{depth_lat:.1f} ms</b>, hiệu chuẩn tỉ lệ theo Radar)<br>"
+                if depth_ready and depth_lat > 0.0 else ""
+            )
+            self.lbl_perf_diag.setText(
+                f"• Mô hình nhận diện hình ảnh: <b>{model_lbl}</b> (<b>{dev_lbl}</b> / {provider})<br>"
+                f"• Thời gian xử lý nhận diện thực tế: <b>{latency_ms:.1f} ms/khung hình</b><br>"
+                f"{depth_line}"
+                "• Thuật toán theo vết: DetectionTracker (Kalman Filter + Hungarian Algorithm)<br>"
+                "• Ghép cặp Radar–Camera: Chiếu phối cảnh lỗ kim + Mahalanobis + Hungarian 1-1 + Độ sâu & Vật cản Radar"
+            )
 
     def _on_detections_ready(self, detections, frame, latency_ms):
         """
         Cập nhật danh sách Bounding Box đã được DetectionTracker (Kalman + Hungarian) làm mượt từ DetectorWorker.
         """
+        now_m = time.monotonic()
+        self._last_det_ready_t = now_m
+        if latency_ms and latency_ms > 0.0:
+            prev_ema = float(getattr(self, "_ai_latency_ema", 0.0))
+            self._ai_latency_ema = latency_ms if prev_ema <= 0.0 else (0.25 * latency_ms + 0.75 * prev_ema)
+            if now_m - float(getattr(self, "_last_gpu_badge_t", 0.0)) >= 0.8:
+                self._last_gpu_badge_t = now_m
+                self._refresh_ai_device_badge(self._ai_latency_ema)
         if self._calibrated_replay:
             self.current_detections = detections
             self._detections_fresh = True
@@ -1691,7 +1914,7 @@ class MonitoringMixin:
             self._render_fused_frame(frame, detections)
 
     def _present_frame_to_view(self, bgr_frame: np.ndarray) -> None:
-        """Resize nhanh bằng OpenCV INTER_LINEAR trước khi chuyển sang QPixmap (tránh nghẽn CPU GUI)."""
+        """Resize nhanh và dùng trực tiếp QImage.Format_BGR888 (bỏ qua bước copy BGR->RGB mỗi khung hình)."""
         h, w = bgr_frame.shape[:2]
         vw = max(1, self.camera_view.width())
         vh = max(1, self.camera_view.height())
@@ -1701,10 +1924,10 @@ class MonitoringMixin:
             nh = max(1, int(round(h * scale)))
             disp = cv2.resize(bgr_frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
         else:
-            disp = bgr_frame
-        dh, dw, ch = disp.shape
-        rgb_frame = cv2.cvtColor(disp, cv2.COLOR_BGR2RGB)
-        qt_img = QImage(rgb_frame.data, dw, dh, ch * dw, QImage.Format.Format_RGB888)
+            disp = np.ascontiguousarray(bgr_frame)
+        dh, dw = disp.shape[:2]
+        self._last_disp_frame = disp
+        qt_img = QImage(disp.data, dw, dh, int(disp.strides[0]), QImage.Format.Format_BGR888)
         self.camera_view.setPixmap(QPixmap.fromImage(qt_img))
 
     def _display_raw_frame(self, frame):

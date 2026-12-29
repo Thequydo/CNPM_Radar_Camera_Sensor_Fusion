@@ -123,8 +123,8 @@ class CameraWorker(QThread):
         """
         if frame is None or frame.size == 0:
             return frame
-        # Bỏ qua ngay lập tức nếu khung hình có độ sáng bình thường (camera đang hoạt động thực tế)
-        if frame.mean() > 6.0:
+        # Bỏ qua ngay lập tức nếu khung hình có độ sáng bình thường (lấy mẫu 1/256 pixel -> nhanh gấp ~250x)
+        if float(frame[::16, ::16].mean()) > 6.0:
             return frame
         h, w = frame.shape[:2]
         # Khung hình chờ Iriun có viền trên và dưới hoàn toàn màu đen

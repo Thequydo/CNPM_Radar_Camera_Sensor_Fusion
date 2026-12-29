@@ -15,6 +15,7 @@ import os
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
@@ -38,6 +39,10 @@ except Exception:
 
 from detector_worker import Detection
 from radar_parser import TrackedTarget
+try:
+    from depth_worker import sample_box_relative_depth
+except Exception:
+    sample_box_relative_depth = None
 
 
 @dataclass
@@ -51,9 +56,10 @@ class FusedObject:
     threat_level: str = "SAFE"             # SAFE | WARN | DANGER
     threat_color_bgr: Tuple[int, int, int] = (60, 200, 60) # Mặc định xanh lá
     display_label: str = ""                # Nhãn hiển thị
-    sensor_mode: str = "FUSED"             # FUSED | RADAR_ONLY | CAMERA_ONLY | RCS_ASSIST
+    sensor_mode: str = "FUSED"             # FUSED | RADAR_ONLY | CAMERA_ONLY | RCS_ASSIST | DEPTH_ASSIST
     angular_vel_deg_s: float = 0.0         # Tốc độ góc phương vị (độ/giây)
     assoc_confidence: Optional[float] = None  # Xác suất ghép cặp MLP (nếu chạy ai_mlp)
+    depth_distance_m: Optional[float] = None  # Khoảng cách ước lượng từ bản đồ độ sâu hiệu chuẩn theo Radar
 
 
 def project_radar_to_camera_x(
@@ -266,6 +272,7 @@ class IAssociator(ABC):
         frame_w: float,
         frame_h: float,
         inf_cost: float = 1e6,
+        depth_map: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """Trả về (cost_mat, prob_mat) phục vụ giải ghép cặp 1-1 Hungarian."""
 
@@ -308,6 +315,7 @@ class MahalanobisAssociator(IAssociator):
         frame_w: float,
         frame_h: float,
         inf_cost: float = 1e6,
+        depth_map: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         n_r = len(projected_radar)
         n_d = len(detections)
@@ -319,6 +327,39 @@ class MahalanobisAssociator(IAssociator):
         fx = (frame_w / 2.0) / math.tan(half_fov_rad)
         tan_sigma_theta = math.tan(math.radians(3.5))  # ~3.5 độ sai số góc HLK-LD2450
 
+        # Nhận diện các vật cản cầm tay / tiền cảnh (vd: Cặp/Balo, Cái bút, Túi xách, Laptop, Ghế...)
+        # đang được giơ phía trước một khung Người (có đối chiếu bản đồ độ sâu Depth Anything nếu có).
+        core_traffic_ids = {0, 1, 2, 3, 5, 7}
+        person_indices = [i for i, d in enumerate(detections) if getattr(d, "class_id", -1) == 0]
+        fg_to_host_persons: Dict[int, List[int]] = {}
+        for d_idx, det in enumerate(detections):
+            if getattr(det, "class_id", -1) in core_traffic_ids:
+                continue
+            d_area = max(1.0, det.width * det.height)
+            if det.width < 22.0 or det.height < 22.0:
+                continue
+            hosts: List[int] = []
+            for p_idx in person_indices:
+                pdet = detections[p_idx]
+                p_area = max(1.0, pdet.width * pdet.height)
+                ix1 = max(det.x1, pdet.x1)
+                iy1 = max(det.y1, pdet.y1)
+                ix2 = min(det.x2, pdet.x2)
+                iy2 = min(det.y2, pdet.y2)
+                if ix2 > ix1 and iy2 > iy1:
+                    inter = (ix2 - ix1) * (iy2 - iy1)
+                    if (inter / d_area) >= 0.45 and d_area <= 0.80 * p_area:
+                        is_phys_closer = True
+                        if depth_map is not None and sample_box_relative_depth is not None:
+                            z_fg = sample_box_relative_depth(depth_map, (det.x1, det.y1, det.x2, det.y2), (int(frame_h), int(frame_w)))
+                            z_p = sample_box_relative_depth(depth_map, (pdet.x1, pdet.y1, pdet.x2, pdet.y2), (int(frame_h), int(frame_w)))
+                            if z_fg is not None and z_p is not None and z_fg < z_p * 0.96:
+                                is_phys_closer = False
+                        if is_phys_closer:
+                            hosts.append(p_idx)
+            if hosts:
+                fg_to_host_persons[d_idx] = hosts
+
         for r_idx, (r, px) in enumerate(projected_radar):
             if px is None or not (-50 <= px <= frame_w + 50):
                 continue
@@ -326,6 +367,15 @@ class MahalanobisAssociator(IAssociator):
             cam_y = max(0.3, float(r.y) - self.offset_y_m)
             cam_x = (-float(r.x) if self.invert_radar_x else float(r.x)) - self.offset_x_m
             sigma_rad = max(22.0, fx * (1.0 + (cam_x / cam_y) ** 2) * tan_sigma_theta)
+            is_close_fg = float(r.distance) <= 2.5
+
+            # Kiểm tra xem tia chiếu radar có rơi đúng vào vật cản tiền cảnh nào đang che trước người không
+            penalized_persons = set()
+            if is_close_fg and fg_to_host_persons:
+                for fg_idx, hosts in fg_to_host_persons.items():
+                    fg_det = detections[fg_idx]
+                    if (fg_det.x1 - 30.0) <= px <= (fg_det.x2 + 30.0):
+                        penalized_persons.update(hosts)
 
             for d_idx, det in enumerate(detections):
                 cx = det.cx
@@ -338,7 +388,14 @@ class MahalanobisAssociator(IAssociator):
                 gate_px = max(0.8 * w_box, 120.0)
 
                 if (det.x1 - 95 <= px <= det.x2 + 95) and (maha_sq <= 6.5 or diff <= gate_px):
-                    cost_mat[r_idx, d_idx] = maha_sq + 0.002 * diff
+                    base_cost = maha_sq + 0.002 * diff
+                    if is_close_fg and d_idx in fg_to_host_persons and (det.x1 - 30.0) <= px <= (det.x2 + 30.0):
+                        # Ưu tiên ghép điểm radar gần với vật cản cầm/giơ phía trước (vd: Cặp/Balo)
+                        base_cost = base_cost * 0.30
+                    elif d_idx in penalized_persons:
+                        # Đẩy chi phí người đứng sau lên để không cướp điểm radar của vật giơ phía trước
+                        base_cost = base_cost + 2.2
+                    cost_mat[r_idx, d_idx] = base_cost
 
         return cost_mat, None
 
@@ -434,7 +491,9 @@ class FusionEngine:
         danger_dist_m: float = 1.8,
         danger_ttc_s: float = 1.8,
         radar_dt_sec: float = 0.0,
-        now_ts: Optional[float] = None
+        now_ts: Optional[float] = None,
+        depth_map: Optional[np.ndarray] = None,
+        depth_calibrator: Optional[object] = None,
     ) -> List[FusedObject]:
         """
         Thực hiện ghép cặp tối ưu toàn cục 1-1 bằng Mahalanobis + Hungarian Assignment,
@@ -475,9 +534,14 @@ class FusionEngine:
         INF_COST = 1e6
         n_r = len(projected_radar)
         n_d = len(detections)
-        cost_mat, prob_mat = self.associator.build_cost_matrix(
-            projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST
-        )
+        if isinstance(self.associator, MahalanobisAssociator):
+            cost_mat, prob_mat = self.associator.build_cost_matrix(
+                projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST, depth_map=depth_map
+            )
+        else:
+            cost_mat, prob_mat = self.associator.build_cost_matrix(
+                projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST
+            )
 
         matched_radar = set()
         matched_det = set()
@@ -535,6 +599,25 @@ class FusionEngine:
                         "ts": now,
                         "threat": threat,
                     }
+
+        # Hiệu chuẩn hệ số tỉ lệ độ sâu (Radar-Anchored Metric Depth Scale) từ các mục tiêu đã ghép Radar–Camera
+        if (
+            depth_map is not None
+            and depth_calibrator is not None
+            and sample_box_relative_depth is not None
+            and associated_objects
+        ):
+            anchors = []
+            for assoc in associated_objects:
+                if assoc.detection is not None and assoc.radar_target is not None:
+                    d_box = assoc.detection
+                    z_anchor = sample_box_relative_depth(
+                        depth_map, (d_box.x1, d_box.y1, d_box.x2, d_box.y2), (frame_h, frame_w)
+                    )
+                    if z_anchor is not None:
+                        anchors.append((float(assoc.radar_target.distance), z_anchor))
+            if anchors:
+                depth_calibrator.update_from_anchors(anchors, now_ts=now)
 
         # Bước 3: Thêm các mục tiêu Radar CHƯA ghép được (lọc bỏ phản xạ kép trên cùng 1 thân xe)
         for r_idx, (r, px) in enumerate(projected_radar):
@@ -625,19 +708,46 @@ class FusionEngine:
                     angular_vel_deg_s=0.0,
                 ))
             else:
-                label = f"{det.class_name}"
-                fused_list.append(FusedObject(
-                    id=-1,
-                    detection=det,
-                    radar_target=None,
-                    projected_px=None,
-                    is_associated=False,
-                    threat_level="SAFE",
-                    threat_color_bgr=(60, 200, 60), # Xanh bám khung YOLO liên tục ngay cả khi radar nhiễu
-                    display_label=label,
-                    sensor_mode="CAMERA_ONLY",
-                    angular_vel_deg_s=0.0,
-                ))
+                depth_est_m = None
+                if (
+                    depth_map is not None
+                    and depth_calibrator is not None
+                    and sample_box_relative_depth is not None
+                ):
+                    z_det = sample_box_relative_depth(
+                        depth_map, (det.x1, det.y1, det.x2, det.y2), (frame_h, frame_w)
+                    )
+                    depth_est_m = depth_calibrator.estimate_distance_m(z_det, now_ts=now)
+
+                if depth_est_m is not None:
+                    is_depth_warn = depth_est_m <= warn_dist_m
+                    fused_list.append(FusedObject(
+                        id=-1,
+                        detection=det,
+                        radar_target=None,
+                        projected_px=None,
+                        is_associated=False,
+                        threat_level="WARN" if is_depth_warn else "SAFE",
+                        threat_color_bgr=(30, 200, 240) if is_depth_warn else (235, 195, 52),
+                        display_label=f"{det.class_name} ~{depth_est_m:.1f} m (Độ sâu)",
+                        sensor_mode="DEPTH_ASSIST",
+                        angular_vel_deg_s=0.0,
+                        depth_distance_m=depth_est_m,
+                    ))
+                else:
+                    label = f"{det.class_name}"
+                    fused_list.append(FusedObject(
+                        id=-1,
+                        detection=det,
+                        radar_target=None,
+                        projected_px=None,
+                        is_associated=False,
+                        threat_level="SAFE",
+                        threat_color_bgr=(60, 200, 60), # Xanh bám khung YOLO liên tục ngay cả khi radar nhiễu
+                        display_label=label,
+                        sensor_mode="CAMERA_ONLY",
+                        angular_vel_deg_s=0.0,
+                    ))
 
         return fused_list
 
@@ -751,6 +861,65 @@ class FusionEngine:
         return raw_threat, raw_color
 
 
+@lru_cache(maxsize=256)
+def _render_label_pill_bgr(label: str, color_bgr: Tuple[int, int, int]) -> Optional[np.ndarray]:
+    """Cache ảnh nhãn chữ TrueType (pill BGR đã vẽ viền) để tránh khởi tạo PIL/Font ở 30-180 lần/giây."""
+    if _TTF_FONT is None or not label:
+        return None
+    try:
+        bbox = _TTF_FONT.getbbox(label)
+        tw = max(4, bbox[2] - bbox[0])
+        th = max(8, bbox[3] - bbox[1])
+        pw = tw + 18
+        ph = th + 10
+        patch = Image.new("RGB", (pw, ph), color=(18, 22, 28))
+        ImageDraw.Draw(patch).text((8, 4), label, font=_TTF_FONT, fill=(255, 255, 255))
+        arr_bgr = np.ascontiguousarray(np.array(patch)[:, :, ::-1])
+        cv2.rectangle(arr_bgr, (0, 0), (pw - 1, ph - 1), color_bgr, 2)
+        return arr_bgr
+    except Exception:
+        return None
+
+
+def _blit_label_pill(
+    out: np.ndarray,
+    label: str,
+    color_bgr: Tuple[int, int, int],
+    anchor_x: int,
+    anchor_y_bottom: int,
+    centered: bool = False,
+) -> None:
+    """Dán nhãn pill từ cache lên ảnh nhanh O(1); tự fallback sang cv2.putText nếu thiếu font."""
+    fh, fw = out.shape[:2]
+    pill = _render_label_pill_bgr(label, (int(color_bgr[0]), int(color_bgr[1]), int(color_bgr[2])))
+    if pill is not None:
+        ph, pw = pill.shape[:2]
+        if centered:
+            x1 = max(4, min(fw - pw - 4, anchor_x - pw // 2))
+        else:
+            x1 = max(0, min(fw - 10, anchor_x))
+        y1 = anchor_y_bottom - ph
+        if y1 < 0:
+            y1 = max(0, min(fh - ph, anchor_y_bottom))
+        x2 = min(fw, x1 + pw)
+        y2 = min(fh, y1 + ph)
+        cw = x2 - x1
+        ch = y2 - y1
+        if cw > 0 and ch > 0:
+            out[y1:y2, x1:x2] = pill[:ch, :cw]
+        return
+
+    (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.65, 2)
+    pw, ph = tw + 14, th + 10
+    x1 = max(4, min(fw - pw - 4, (anchor_x - pw // 2) if centered else anchor_x))
+    y1 = max(0, anchor_y_bottom - ph)
+    x2 = min(fw, x1 + pw)
+    y2 = min(fh, y1 + ph)
+    cv2.rectangle(out, (x1, y1), (x2, y2), (18, 22, 28), -1)
+    cv2.rectangle(out, (x1, y1), (x2, y2), color_bgr, 2)
+    cv2.putText(out, label, (x1 + 6, y2 - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2, cv2.LINE_AA)
+
+
 def draw_fused_annotations(
     frame: np.ndarray,
     fused_objects: List[FusedObject],
@@ -758,10 +927,11 @@ def draw_fused_annotations(
     camera_degraded: bool = False,
     calibration_overlay: bool = False,
     show_camera_only: bool = True,
+    show_radar_only_obstacles: bool = False,
 ) -> np.ndarray:
     """
     Vẽ khung chữ nhật nhận diện và nhãn thông số lên khung hình camera.
-    - Ở điều kiện bình thường (camera_degraded=False): không vẽ hộp ảo cho mục tiêu chỉ có trên radar.
+    - Khi show_radar_only_obstacles=True: vẽ khung định vị nét đứt & nhãn 'Vật cản (Radar)' cho vật cản lạ không có trong COCO (cột điện, cây cối, rào chắn).
     - Khi Camera bị mờ/tối (camera_degraded=True): vẽ tâm định vị & vạch radar dự phòng lên ảnh.
     - Khi bật calibration_overlay=True: vẽ trục tâm 0° và vạch chiếu tọa độ Radar (px) để căn chỉnh HFOV/Offset/Yaw.
     """
@@ -788,29 +958,43 @@ def draw_fused_annotations(
     for obj in fused_objects:
         det = obj.detection
         if det is None:
-            if not camera_degraded or obj.radar_target is None or obj.projected_px is None:
+            if (not camera_degraded and not show_radar_only_obstacles) or obj.radar_target is None or obj.projected_px is None:
                 continue
+            if not (0.0 <= obj.projected_px <= float(fw)):
+                if not camera_degraded:
+                    continue
             proj_x = int(max(10, min(fw - 10, round(obj.projected_px))))
             cy = int(fh * 0.56)
             color = obj.threat_color_bgr
-            cv2.circle(out, (proj_x, cy), 12, color, 2)
-            cv2.circle(out, (proj_x, cy), 4, color, -1)
-            fallback_lbl = f"Radar #{obj.id}: {obj.radar_target.distance:.1f} m (Dự phòng)"
-            if _TTF_FONT is not None:
-                try:
-                    bbox = _TTF_FONT.getbbox(fallback_lbl)
-                    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-                    pw, ph = tw + 16, th + 10
-                    lx1 = max(4, min(fw - pw - 4, proj_x - pw // 2))
-                    ly1 = max(4, cy - 24 - ph)
-                    patch = Image.new("RGB", (pw, ph), color=(18, 22, 28))
-                    ImageDraw.Draw(patch).text((8, 4), fallback_lbl, font=_TTF_FONT, fill=(255, 255, 255))
-                    out[ly1:ly1 + ph, lx1:lx1 + pw] = np.array(patch)[:, :, ::-1]
-                    cv2.rectangle(out, (lx1, ly1), (lx1 + pw, ly1 + ph), color, 2)
-                except Exception:
-                    cv2.putText(out, fallback_lbl, (max(8, proj_x - 80), max(24, cy - 22)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+            if camera_degraded:
+                cv2.circle(out, (proj_x, cy), 12, color, 2)
+                cv2.circle(out, (proj_x, cy), 4, color, -1)
+                fallback_lbl = f"Radar #{obj.id}: {obj.radar_target.distance:.1f} m (Dự phòng)"
+                lbl_anchor_y = cy - 24
             else:
-                cv2.putText(out, fallback_lbl, (max(8, proj_x - 80), max(24, cy - 22)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+                # Vật cản lạ không thuộc tập COCO (cột điện, gốc cây, tường rào...): vẽ khung định vị nét đứt + tâm radar
+                dist_m = max(0.5, float(obj.radar_target.distance))
+                bw = int(max(72, min(200, round(210.0 / dist_m))))
+                bh = int(max(96, min(int(fh * 0.62), round(bw * 1.45))))
+                rx1 = max(6, proj_x - bw // 2)
+                rx2 = min(fw - 6, proj_x + bw // 2)
+                ry1 = max(28, cy - bh // 2)
+                ry2 = min(fh - 10, cy + bh // 2)
+                for sx in range(rx1, rx2, 14):
+                    cv2.line(out, (sx, ry1), (min(rx2, sx + 8), ry1), color, 2)
+                    cv2.line(out, (sx, ry2), (min(rx2, sx + 8), ry2), color, 2)
+                for sy in range(ry1, ry2, 14):
+                    cv2.line(out, (rx1, sy), (rx1, min(ry2, sy + 8)), color, 2)
+                    cv2.line(out, (rx2, sy), (rx2, min(ry2, sy + 8)), color, 2)
+                cv2.drawMarker(out, (proj_x, cy), color, cv2.MARKER_CROSS, 18, 2)
+                ttc_s = getattr(obj.radar_target, "ttc_s", getattr(obj.radar_target, "ttc_sec", None))
+                if obj.threat_level == "DANGER" and ttc_s is not None and 0.0 < ttc_s <= 3.0:
+                    fallback_lbl = f"Vật cản (Radar) {dist_m:.1f} m | TTC {ttc_s:.1f}s"
+                else:
+                    fallback_lbl = f"Vật cản (Radar) {dist_m:.1f} m"
+                lbl_anchor_y = ry1 - 6
+
+            _blit_label_pill(out, fallback_lbl, color, proj_x, lbl_anchor_y, centered=True)
             continue
 
         if not show_camera_only and getattr(obj, "sensor_mode", "") == "CAMERA_ONLY":
@@ -846,54 +1030,10 @@ def draw_fused_annotations(
             cv2.line(out, (x2, y2), (x2 - corner_len, y2), sel_color, 4)
             cv2.line(out, (x2, y2), (x2, y2 - corner_len), sel_color, 4)
 
-        # Thanh tiêu đề nhãn (Pill label) - Chỉ hiển thị khi có nhãn chữ (đã ghép số đo cự ly)
+        # Thanh tiêu đề nhãn (Pill label) dùng LRU cache bitmap -> cực nhanh trên luồng GUI
         label = obj.display_label
         if label:
-            # Đo kích thước chữ chuẩn xác
-            if _TTF_FONT is not None:
-                try:
-                    bbox = _TTF_FONT.getbbox(label)
-                    txt_w = bbox[2] - bbox[0]
-                    txt_h = bbox[3] - bbox[1]
-                except Exception:
-                    font = cv2.FONT_HERSHEY_SIMPLEX
-                    (txt_w, txt_h), _ = cv2.getTextSize(label, font, 0.7, 2)
-            else:
-                font = cv2.FONT_HERSHEY_SIMPLEX
-                (txt_w, txt_h), _ = cv2.getTextSize(label, font, 0.7, 2)
-
-            pill_h = txt_h + 10
-            pill_w = txt_w + 18
-
-            if y1 - pill_h < 0:
-                label_y1 = y1
-                label_y2 = y1 + pill_h
-            else:
-                label_y1 = y1 - pill_h
-                label_y2 = y1
-            label_x1 = x1
-            label_x2 = min(frame.shape[1], x1 + pill_w)
-
-            patch_w = max(10, label_x2 - label_x1)
-            patch_h = max(10, label_y2 - label_y1)
-
-            # Chữ nhãn: ưu tiên TrueType Font Bold nếu có để hiển thị sắc nét rõ ràng
-            if _TTF_FONT is not None and patch_w > 0 and patch_h > 0:
-                try:
-                    patch = Image.new('RGB', (patch_w, patch_h), color=(18, 22, 28))
-                    draw = ImageDraw.Draw(patch)
-                    draw.text((8, 4), label, font=_TTF_FONT, fill=(255, 255, 255))
-                    patch_bgr = np.array(patch)[:, :, ::-1]
-                    out[label_y1:label_y2, label_x1:label_x2] = patch_bgr
-                    cv2.rectangle(out, (label_x1, label_y1), (label_x2, label_y2), color, 2)
-                except Exception:
-                    cv2.rectangle(out, (label_x1, label_y1), (label_x2, label_y2), (18, 22, 28), -1)
-                    cv2.rectangle(out, (label_x1, label_y1), (label_x2, label_y2), color, 2)
-                    cv2.putText(out, label, (label_x1 + 6, label_y2 - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
-            else:
-                cv2.rectangle(out, (label_x1, label_y1), (label_x2, label_y2), (18, 22, 28), -1)
-                cv2.rectangle(out, (label_x1, label_y1), (label_x2, label_y2), color, 2)
-                cv2.putText(out, label, (label_x1 + 6, label_y2 - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+            _blit_label_pill(out, label, color, x1, y1, centered=False)
 
         # Nếu có điểm chiếu radar px, vẽ chấm định vị nhỏ ở đáy hộp để kiểm tra trực quan
         if obj.projected_px is not None and obj.is_associated:

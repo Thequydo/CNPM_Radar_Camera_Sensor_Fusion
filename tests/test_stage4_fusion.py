@@ -281,3 +281,99 @@ def test_calibration_overlay_draws_radar_projection_lines():
     assert not np.array_equal(with_grid, img)
 
 
+def test_fusion_foreground_obstacle_disambiguation_prefers_bag_held_in_front_of_person():
+    """Khi người cầm Cặp/Balo giơ sát trước radar (0.9m), Fusion ưu tiên gắn cự ly vào Cặp/Balo thay vì Người phía sau."""
+    engine = FusionEngine(hfov_deg=65.0, offset_x_m=0.0, offset_y_m=0.0, invert_radar_x=False)
+    person_det = Detection(
+        x1=440.0, y1=120.0, x2=840.0, y2=680.0,
+        confidence=0.88, class_id=0, class_name="Người"
+    )
+    bag_det = Detection(
+        x1=550.0, y1=260.0, x2=730.0, y2=500.0,
+        confidence=0.62, class_id=24, class_name="Cặp / Balo"
+    )
+    r_front = TrackedTarget(
+        target_id=1, x_m=0.0, y_m=0.9, speed_kmh=-3.6, valid=True,
+        closing_speed_mps=1.0, ttc_sec=0.9, age_frames=6,
+    )
+
+    fused = engine.fuse([r_front], [person_det, bag_det], (720, 1280))
+    matched = [f for f in fused if f.is_associated]
+    cam_only = [f for f in fused if f.sensor_mode == "CAMERA_ONLY"]
+    assert len(matched) == 1
+    assert matched[0].detection.class_name == "Cặp / Balo"
+    assert "Cặp / Balo" in matched[0].display_label
+    assert "0.9" in matched[0].display_label
+    assert len(cam_only) == 1
+    assert cam_only[0].detection.class_name == "Người"
+
+
+def test_radar_only_unknown_obstacle_renders_in_daylight_when_enabled():
+    """Vật cản lạ không thuộc COCO (cột điện, cây cối...) được vẽ khung nét đứt Vật cản (Radar) khi bật chế độ mở rộng."""
+    img = np.zeros((360, 640, 3), dtype=np.uint8)
+    r_pole = TrackedTarget(
+        target_id=4, x_m=0.0, y_m=1.6, speed_kmh=-4.0, valid=True,
+        closing_speed_mps=1.1, ttc_sec=1.45, age_frames=6,
+    )
+    engine = FusionEngine(invert_radar_x=False)
+    fused = engine.fuse([r_pole], [], (360, 640))
+    assert len(fused) == 1 and fused[0].sensor_mode == "RADAR_ONLY"
+
+    off_out = draw_fused_annotations(img, fused, camera_degraded=False, show_radar_only_obstacles=False)
+    on_out = draw_fused_annotations(img, fused, camera_degraded=False, show_radar_only_obstacles=True)
+    assert np.array_equal(off_out, img)
+    assert not np.array_equal(on_out, img)
+
+
+def test_radar_anchored_monocular_depth_estimates_individual_object_distances():
+    """Hiệu chuẩn độ sâu đơn ảnh theo mốc Radar giúp ước lượng khoảng cách riêng cho người thứ 2 và cái bút phía trước."""
+    from depth_worker import RadarDepthCalibrator, DepthEstimator
+
+    # Tạo bản đồ độ sâu 224x224 (giá trị càng lớn càng gần):
+    # - Người 1 (giữa: x=450..750) có z=10.0, Radar đo thật = 1.5 m -> k = 15.0
+    # - Người 2 (phải: x=900..1150) không có slot Radar, z=6.0 -> ước lượng ~2.5 m
+    # - Cái bút (trái: x=100..260) không có slot Radar, z=30.0 -> ước lượng ~0.5 m
+    depth_map = np.full((224, 224), 4.0, dtype=np.float32)
+    depth_map[40:200, 78:132] = 10.0   # Người 1
+    depth_map[40:200, 157:201] = 6.0   # Người 2
+    depth_map[70:150, 17:46] = 30.0    # Cái bút gần camera
+
+    p1 = Detection(x1=450.0, y1=120.0, x2=750.0, y2=650.0, confidence=0.90, class_id=0, class_name="Người")
+    p2 = Detection(x1=900.0, y1=120.0, x2=1150.0, y2=650.0, confidence=0.88, class_id=0, class_name="Người")
+    pen = Detection(x1=100.0, y1=220.0, x2=260.0, y2=480.0, confidence=0.72, class_id=8, class_name="Cái bút")
+
+    r_p1 = TrackedTarget(target_id=1, x_m=0.0, y_m=1.5, speed_kmh=0.0, valid=True, closing_speed_mps=0.0, ttc_sec=None, age_frames=6)
+
+    engine = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
+    cal = RadarDepthCalibrator()
+    now_t = __import__("time").monotonic()
+    fused = engine.fuse(
+        [r_p1], [p1, p2, pen], (720, 1280),
+        now_ts=now_t, depth_map=depth_map, depth_calibrator=cal,
+    )
+    assert cal.is_calibrated is True
+    assert cal.scale_k == pytest.approx(15.0, rel=0.05)
+
+    by_mode = {f.sensor_mode: [] for f in fused}
+    for f in fused:
+        by_mode[f.sensor_mode].append(f)
+
+    assert len(by_mode["FUSED"]) == 1
+    assert len(by_mode["DEPTH_ASSIST"]) == 2
+    pen_obj = next(f for f in by_mode["DEPTH_ASSIST"] if f.detection.class_name == "Cái bút")
+    p2_obj = next(f for f in by_mode["DEPTH_ASSIST"] if f.detection.class_name == "Người")
+    assert pen_obj.depth_distance_m == pytest.approx(0.5, abs=0.1)
+    assert p2_obj.depth_distance_m == pytest.approx(2.5, abs=0.2)
+    assert "(Độ sâu)" in pen_obj.display_label
+
+    # Kiểm tra mô hình ONNX thực tế nếu có trên đĩa
+    depth_path = "models/depth_anything_v2_small_fp16.onnx"
+    if __import__("os").path.exists(depth_path):
+        est = DepthEstimator(depth_path, input_size=224, use_gpu=True)
+        assert est.is_ready is True
+        dm, lat = est.estimate(np.full((360, 640, 3), 100, dtype=np.uint8))
+        assert dm is not None and dm.shape == (224, 224) and lat > 0.0
+
+
+
+

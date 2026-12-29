@@ -435,3 +435,113 @@ class TargetDetailDialog(QDialog):
         btn_row.addWidget(btn_close)
         layout.addLayout(btn_row)
 
+
+class IncidentStatsWidget(QWidget):
+    """Biểu đồ thống kê nhanh sự cố theo loại đối tượng và giờ cao điểm (vẽ bằng QPainter, không phụ thuộc matplotlib)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(92)
+        self._total = 0
+        self._danger = 0
+        self._type_counts = []  # List[(name, count)]
+        self._peak_hour = "--"
+
+    def update_from_records(self, records) -> None:
+        recs = list(records or [])
+        self._total = len(recs)
+        danger = 0
+        type_map = {}
+        hour_map = {}
+        for r in recs:
+            s_time = str(r[1]) if len(r) > 1 else ""
+            obj = str(r[3]) if len(r) > 3 and r[3] else "Khác"
+            sev = str(r[7]) if len(r) > 7 else ""
+            if any(k in sev.lower() for k in ("nguy cơ", "đỏ", "danger", "báo động")):
+                danger += 1
+            type_map[obj] = type_map.get(obj, 0) + 1
+            if " " in s_time:
+                hh = s_time.split(" ")[-1].split(":")[0]
+                if hh.isdigit():
+                    hour_map[hh] = hour_map.get(hh, 0) + 1
+        self._danger = danger
+        self._type_counts = sorted(type_map.items(), key=lambda kv: (-kv[1], kv[0]))[:4]
+        if hour_map:
+            top_h, top_c = max(hour_map.items(), key=lambda kv: kv[1])
+            self._peak_hour = f"{top_h}:00 ({top_c})"
+        else:
+            self._peak_hour = "--"
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+
+        p.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
+        p.setBrush(QColor(0x16, 0x1A, 0x1F))
+        p.drawRoundedRect(0, 0, w - 1, h - 1, 6, 6)
+
+        # Khối KPI bên trái (Tổng / Báo động / Giờ cao điểm)
+        p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+        p.setPen(QColor("#94A3B8"))
+        p.drawText(14, 20, "THỐNG KÊ NHANH SỰ CỐ")
+
+        p.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
+        p.setPen(QColor("#F8FAFC"))
+        p.drawText(14, 46, f"{self._total}")
+        p.setFont(QFont("Segoe UI", 8))
+        p.setPen(QColor("#94A3B8"))
+        p.drawText(14, 62, "Tổng bản ghi")
+
+        p.setFont(QFont("Segoe UI", 13, QFont.Weight.Bold))
+        p.setPen(QColor("#EF4444"))
+        p.drawText(104, 46, f"{self._danger}")
+        p.setFont(QFont("Segoe UI", 8))
+        p.setPen(QColor("#94A3B8"))
+        p.drawText(104, 62, "Báo động Đỏ")
+
+        p.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+        p.setPen(QColor("#38BDF8"))
+        p.drawText(196, 46, f"{self._peak_hour}")
+        p.setFont(QFont("Segoe UI", 8))
+        p.setPen(QColor("#94A3B8"))
+        p.drawText(196, 62, "Giờ cao điểm")
+
+        # Đường phân cách dọc
+        sep_x = 300
+        if w > sep_x + 140:
+            p.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
+            p.drawLine(sep_x, 12, sep_x, h - 12)
+
+            p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            p.setPen(QColor("#94A3B8"))
+            p.drawText(sep_x + 14, 20, "PHÂN BỐ THEO ĐỐI TƯỢNG")
+
+            if not self._type_counts:
+                p.setFont(QFont("Segoe UI", 9))
+                p.setPen(QColor("#64748B"))
+                p.drawText(sep_x + 14, 52, "Chưa có dữ liệu sự cố trong bộ lọc hiện tại")
+            else:
+                bar_colors = [QColor("#38BDF8"), QColor("#F59E0B"), QColor("#10B981"), QColor("#A855F7")]
+                max_c = max(c for _, c in self._type_counts) or 1
+                col_w = max(120, (w - sep_x - 28) // 2)
+                for idx, (name, cnt) in enumerate(self._type_counts):
+                    col = idx % 2
+                    row = idx // 2
+                    bx = sep_x + 14 + col * col_w
+                    by = 30 + row * 28
+                    short_name = name if len(name) <= 15 else name[:14] + "…"
+                    p.setFont(QFont("Segoe UI", 8))
+                    p.setPen(QColor("#E2E8F0"))
+                    p.drawText(bx, by + 10, f"{short_name} ({cnt})")
+                    bar_max_w = max(40, col_w - 22)
+                    bar_w = max(6, int(bar_max_w * (cnt / float(max_c))))
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor("#1E293B"))
+                    p.drawRoundedRect(bx, by + 14, bar_max_w, 7, 3, 3)
+                    p.setBrush(bar_colors[idx % len(bar_colors)])
+                    p.drawRoundedRect(bx, by + 14, bar_w, 7, 3, 3)
+        p.end()
+
+

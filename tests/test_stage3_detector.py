@@ -226,3 +226,181 @@ def test_filter_road_glitches_drops_tiny_stripe_and_keeps_real_cars():
     assert near_truck in kept
     assert stripe_noise not in kept
     assert headlight_slab not in kept
+
+
+def test_all_coco_80_classes_and_class_aware_nms_preserves_handheld_bag_over_person():
+    """Mở rộng đủ 80 lớp COCO và Class-aware NMS giữ đồng thời cả khung Người lẫn Cặp/Balo giơ phía trước."""
+    from detector_worker import ALL_COCO_CLASSES
+
+    assert len(ALL_COCO_CLASSES) == 80
+    assert ALL_COCO_CLASSES[24] == "Cặp / Balo"
+    assert ALL_COCO_CLASSES[10] == "Trụ cứu hỏa"
+    assert ALL_COCO_CLASSES[11] == "Biển báo dừng"
+    assert ALL_COCO_CLASSES[58] == "Cây cảnh"
+
+    tensor = np.zeros((1, 84, 8400), dtype=np.float32)
+    # Khung Người (class 0) tại tâm ảnh
+    tensor[0, 0, 10] = 320.0
+    tensor[0, 1, 10] = 320.0
+    tensor[0, 2, 10] = 180.0
+    tensor[0, 3, 10] = 260.0
+    tensor[0, 4 + 0, 10] = 0.86
+
+    # Khung Cặp / Balo (class 24) nằm đè ngay giữa khung Người (IoU lớn) với conf=0.40
+    tensor[0, 0, 20] = 320.0
+    tensor[0, 1, 20] = 330.0
+    tensor[0, 2, 20] = 150.0
+    tensor[0, 3, 20] = 190.0
+    tensor[0, 4 + 24, 20] = 0.40
+
+    # Trụ cứu hỏa (class 10) ở lề trái
+    tensor[0, 0, 30] = 120.0
+    tensor[0, 1, 30] = 350.0
+    tensor[0, 2, 30] = 50.0
+    tensor[0, 3, 30] = 110.0
+    tensor[0, 4 + 10, 30] = 0.42
+
+    dets = postprocess_yolov8(
+        tensor,
+        orig_shape=(720, 1280),
+        scale=0.5,
+        pad=(0, 140),
+        conf_thresh=0.50,
+        iou_thresh=0.45,
+        target_classes=ALL_COCO_CLASSES,
+        extra_class_conf_thresh=0.36,
+    )
+    cls_ids = {d.class_id for d in dets}
+    assert cls_ids == {0, 24, 10}
+
+
+def test_yolov8_gpu_provider_and_cpu_switch():
+    """Kiểm tra YOLOv8Detector bật tăng tốc GPU (DirectML/CUDA) và chuyển đổi mượt sang CPU khi tắt use_gpu."""
+    model_path = os.path.join(os.path.dirname(__file__), "..", "models", "yolov8n.onnx")
+    if not os.path.exists(model_path):
+        pytest.skip("Chưa tìm thấy models/yolov8n.onnx")
+
+    det_gpu = YOLOv8Detector(model_path, conf_thresh=0.50, detect_all_obstacles=True, use_gpu=True)
+    assert det_gpu.is_ready is True
+    import onnxruntime as ort
+    avail = set(ort.get_available_providers())
+    if "CUDAExecutionProvider" in avail or "DmlExecutionProvider" in avail:
+        assert det_gpu.is_gpu_active is True
+        assert det_gpu.active_provider in ("CUDAExecutionProvider", "DmlExecutionProvider")
+        assert ("GPU" in det_gpu.device_label) or ("CUDA" in det_gpu.device_label)
+
+    # Chuyển động sang CPU khi tắt GPU
+    det_gpu.set_use_gpu(False)
+    assert det_gpu.is_ready is True
+    assert det_gpu.is_gpu_active is False
+    assert det_gpu.active_provider == "CPUExecutionProvider"
+    assert det_gpu.device_label == "CPU"
+
+
+def test_yolo_world_open_vocabulary_onnx_loads_custom_classes_and_infers():
+    """Kiểm tra mô hình YOLO-World v2 ONNX nạp đủ 30 lớp mở rộng (Cột điện, Cây cối, Cái bút, Cặp/Balo...) và chạy suy luận."""
+    model_path = os.path.join(os.path.dirname(__file__), "..", "models", "yolov8m-worldv2.onnx")
+    if not os.path.exists(model_path):
+        pytest.skip("Chưa tìm thấy models/yolov8m-worldv2.onnx")
+
+    det = YOLOv8Detector(model_path, conf_thresh=0.45, detect_all_obstacles=True, use_gpu=True)
+    assert det.is_ready is True
+    assert det.model_short_name in ("YOLO-World", "YOLO-World M")
+    assert det.custom_classes is not None
+    assert len(det.custom_classes) == 30
+    assert det.custom_classes[4] == "Cột điện"
+    assert det.custom_classes[6] == "Cây cối"
+    assert det.custom_classes[8] == "Cái bút"
+    assert det.custom_classes[17] == "Cặp / Balo"
+
+    img = np.full((360, 640, 3), 120, dtype=np.uint8)
+    dets, lat_ms = det.detect(img)
+    assert isinstance(dets, list)
+    assert lat_ms > 0.0
+
+
+def test_concurrent_directml_detector_and_depth_thread_safety():
+    """
+    Kiểm thử chống văng tiến trình (Access Violation 0xC0000005 trên DirectML / D3D12)
+    khi DetectorWorker (YOLO-World) và DepthEstimator (Depth Anything V2) chạy song song trên 2 luồng GPU.
+    """
+    import threading
+    from depth_worker import DepthEstimator
+
+    base_dir = os.path.join(os.path.dirname(__file__), "..", "models")
+    yolo_path = os.path.join(base_dir, "yolov8m-worldv2.onnx")
+    depth_path = os.path.join(base_dir, "depth_anything_v2_small_fp16.onnx")
+    if not (os.path.exists(yolo_path) and os.path.exists(depth_path)):
+        pytest.skip("Thiếu mô hình YOLO-World hoặc Depth Anything V2 ONNX")
+
+    det = YOLOv8Detector(yolo_path, conf_thresh=0.45, detect_all_obstacles=True, use_gpu=True)
+    dep = DepthEstimator(depth_path, input_size=224, use_gpu=True)
+    assert det.is_ready and dep.is_ready
+
+    frame = np.full((480, 640, 3), 128, dtype=np.uint8)
+    errors = []
+
+    def _run_yolo():
+        try:
+            for _ in range(25):
+                det.detect(frame)
+        except Exception as exc:
+            errors.append(exc)
+
+    def _run_depth():
+        try:
+            for _ in range(15):
+                dmap, _ = dep.estimate(frame)
+                assert dmap is not None and dmap.shape == (224, 224)
+        except Exception as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=_run_yolo)
+    t2 = threading.Thread(target=_run_depth)
+    t1.start()
+    t2.start()
+    t1.join(timeout=15.0)
+    t2.join(timeout=15.0)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert errors == []
+
+
+def test_suppress_nested_same_class_and_exclusive_cross_class_duplicates():
+    """
+    Kiểm tra bộ lọc hậu NMS khử sạch:
+    - Hộp con cùng lớp lồng bên trong hộp lớn (vd tựa đầu 'Ghế' nằm trong thân 'Ghế').
+    - Hộp trùng lặp khác lớp cùng nhóm vật lý ('Cột điện' đè 'Cột / Trụ'),
+      nhưng vẫn giữ nguyên vật cầm tay ('Cặp / Balo') nằm phía trước 'Người'.
+    """
+    from detector_worker import suppress_duplicate_and_nested_detections, DetectionTracker
+
+    raw = [
+        Detection(350.0, 180.0, 820.0, 700.0, 0.89, 0, "Người"),
+        # Hai khung Ghế lồng nhau (giống hệt ảnh thực tế: tựa đầu nằm trong lưng ghế, IoU ~0.27 nhưng IoMin > 0.85)
+        Detection(240.0, 310.0, 440.0, 700.0, 0.61, 23, "Ghế"),
+        Detection(285.0, 315.0, 430.0, 430.0, 0.64, 23, "Ghế"),
+        # Hai nhãn cột đè lên cùng 1 vật thể -> chỉ giữ 'Cột điện' (0.66 > 0.55)
+        Detection(90.0, 120.0, 165.0, 620.0, 0.66, 4, "Cột điện"),
+        Detection(94.0, 125.0, 162.0, 615.0, 0.55, 29, "Cột / Trụ"),
+        # Cặp / Balo giơ trước Người -> phải được giữ lại cùng với Người
+        Detection(430.0, 360.0, 640.0, 610.0, 0.58, 17, "Cặp / Balo"),
+    ]
+    cleaned = suppress_duplicate_and_nested_detections(raw, (720, 1280), is_custom_vocab=True)
+    names = [d.class_name for d in cleaned]
+    assert names.count("Ghế") == 1, f"Còn khung Ghế lồng nhau: {names}"
+    assert "Cột điện" in names and "Cột / Trụ" not in names
+    assert "Người" in names and "Cặp / Balo" in names
+
+    # Kiểm tra thêm: nhiễu 1-frame của lớp phụ (Ghế 0.55 xuất hiện đúng 1 frame rồi biến mất) không được nháy lên màn hình
+    tracker = DetectionTracker(max_missed=5)
+    out_f1 = tracker.update([Detection(240.0, 310.0, 440.0, 700.0, 0.55, 23, "Ghế")], (720, 1280))
+    assert out_f1 == []
+    # Nhưng nếu là vật thật xuất hiện ổn định từ frame thứ 2 trở đi thì hiển thị bình thường và khóa cứng không rung
+    out_f2 = tracker.update([Detection(241.0, 311.0, 441.0, 701.0, 0.58, 23, "Ghế")], (720, 1280))
+    assert len(out_f2) == 1
+    out_f3 = tracker.update([Detection(240.5, 310.5, 440.5, 700.5, 0.58, 23, "Ghế")], (720, 1280))
+    assert out_f3[0].x1 == out_f2[0].x1 and out_f3[0].y1 == out_f2[0].y1
+
+
+
+

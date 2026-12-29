@@ -46,7 +46,7 @@ from ui_helpers import (
     show_confirm_dialog, show_info_dialog, apply_dark_titlebar, ensure_window_resizable,
     create_system_logo_icon, format_short_datetime, create_radar_vector_icon,
     create_user_icon, create_lock_icon, create_eye_icon, ensure_checkmark_icon,
-    LoginBackgroundWidget, TargetDetailDialog
+    LoginBackgroundWidget, TargetDetailDialog, IncidentStatsWidget
 )
 
 class DashboardTabsMixin:
@@ -99,6 +99,10 @@ class DashboardTabsMixin:
         self.fps_label = QLabel("<font color='#94A3B8'>●</font> FPS: --")
         self.fps_label.setStyleSheet(chip_style)
         self.fps_label.setToolTip("Tốc độ khung hình xử lý thời gian thực")
+
+        self.gpu_status_label = QLabel("<font color='#64748B'>●</font> AI: --")
+        self.gpu_status_label.setStyleSheet(chip_style)
+        self.gpu_status_label.setToolTip("Thiết bị chạy suy luận YOLOv8n (GPU DirectML/CUDA hoặc CPU)")
 
         self.obstacle_count_label = QLabel("<font color='#F59E0B'>●</font> Đối tượng: 0")
         self.obstacle_count_label.setStyleSheet(chip_style)
@@ -170,6 +174,7 @@ class DashboardTabsMixin:
         header_layout.addWidget(self.cam_conn_label)
         header_layout.addWidget(self.btn_mute)
         header_layout.addWidget(self.fps_label)
+        header_layout.addWidget(self.gpu_status_label)
         header_layout.addWidget(self.obstacle_count_label)
         header_layout.addWidget(self.db_status_label)
         header_layout.addWidget(self.btn_account_menu)
@@ -483,6 +488,10 @@ class DashboardTabsMixin:
 
         layout.addLayout(filter_bar)
 
+        # Biểu đồ thống kê nhanh sự cố theo loại đối tượng & khung giờ cao điểm
+        self.incident_stats_widget = IncidentStatsWidget()
+        layout.addWidget(self.incident_stats_widget)
+
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
         self.audit_table = QTableWidget(0, 8)
@@ -763,10 +772,10 @@ class DashboardTabsMixin:
         perf_layout = QVBoxLayout(grp_perf)
         perf_layout.setContentsMargins(12, 16, 12, 12)
         self.lbl_perf_diag = QLabel(
-            "• Mô hình nhận diện hình ảnh: YOLOv8n (ONNX / OpenCV DNN)<br>"
+            "• Mô hình nhận diện hình ảnh: YOLOv8n (ONNX / OpenCV DNN — mở rộng toàn diện 80 lớp COCO)<br>"
             "• Thời gian xử lý YOLOv8n trung bình: ~15 - 28 ms/khung hình<br>"
             "• Thuật toán theo vết: DetectionTracker (Kalman Filter + Hungarian Algorithm)<br>"
-            "• Ghép cặp Radar–Camera: Chiếu phối cảnh lỗ kim + Mahalanobis + Hungarian 1-1"
+            "• Ghép cặp Radar–Camera: Chiếu phối cảnh lỗ kim + Mahalanobis + Hungarian 1-1 + Vật cản Radar độc lập"
         )
         self.lbl_perf_diag.setStyleSheet("color: #CBD5E1; font-size: 12px; line-height: 1.6;")
         perf_layout.addWidget(self.lbl_perf_diag)
@@ -915,6 +924,60 @@ class DashboardTabsMixin:
         self.spin_cfg_danger_ttc.setValue(self.danger_ttc)
         gl_th.addWidget(self.spin_cfg_danger_ttc, 1, 3)
         a_layout.addWidget(grp_th)
+
+        # Nhóm cấu hình phạm vi nhận diện vật cản toàn diện & Độ sâu & Giọng nói
+        grp_obs = QGroupBox("Mô hình AI Open-Vocabulary, Ước lượng Độ sâu & Cảnh báo thông minh")
+        obs_layout = QVBoxLayout(grp_obs)
+        obs_layout.setContentsMargins(12, 16, 12, 12)
+        obs_layout.setSpacing(8)
+        cfg_obs = config_manager.get_all() if hasattr(config_manager, 'get_all') else config_manager.data
+
+        model_row = QHBoxLayout()
+        model_row.addWidget(QLabel("Mô hình nhận diện AI:"))
+        self.combo_cfg_ai_model = QComboBox()
+        self.combo_cfg_ai_model.addItem(
+            "YOLO-World v2 Medium (Mở rộng 30 lớp: Người, Xe, Cột điện, Cây cối, Cái bút, Cặp sách...)",
+            "models/yolov8m-worldv2.onnx",
+        )
+        self.combo_cfg_ai_model.addItem(
+            "YOLOv8n Chuẩn (80 lớp COCO cơ bản, siêu nhẹ)",
+            "models/yolov8n.onnx",
+        )
+        cur_mpath = str(cfg_obs.get("detector_model_path", "models/yolov8m-worldv2.onnx"))
+        self.combo_cfg_ai_model.setCurrentIndex(0 if "world" in cur_mpath.lower() else 1)
+        model_row.addWidget(self.combo_cfg_ai_model, stretch=1)
+        obs_layout.addLayout(model_row)
+
+        self.check_cfg_all_obstacles = QCheckBox(
+            "Mở rộng nhận diện vật cản toàn diện (Cột điện, cây cối, cặp sách, cái bút, biển báo, trụ cứu hỏa, động vật...)"
+        )
+        self.check_cfg_all_obstacles.setChecked(bool(cfg_obs.get("detect_all_obstacles", True)))
+        obs_layout.addWidget(self.check_cfg_all_obstacles)
+
+        self.check_cfg_radar_only_obs = QCheckBox(
+            "Hiển thị vật cản lạ chưa có trong AI bằng Radar độc lập (khung nét đứt Vật cản Radar)"
+        )
+        self.check_cfg_radar_only_obs.setChecked(bool(cfg_obs.get("show_radar_only_obstacles", True)))
+        obs_layout.addWidget(self.check_cfg_radar_only_obs)
+
+        self.check_cfg_depth = QCheckBox(
+            "Ước lượng độ sâu Camera (Depth Anything V2) hiệu chuẩn theo Radar — đo khoảng cách riêng từng vật thể"
+        )
+        self.check_cfg_depth.setChecked(bool(cfg_obs.get("depth_enabled", True)))
+        obs_layout.addWidget(self.check_cfg_depth)
+
+        self.check_cfg_voice = QCheckBox(
+            "Phát giọng nói cảnh báo chỉ hướng (bên Trái / phía Trước / bên Phải) khi có nguy cơ va chạm"
+        )
+        self.check_cfg_voice.setChecked(bool(cfg_obs.get("voice_alert_enabled", True)))
+        obs_layout.addWidget(self.check_cfg_voice)
+
+        self.check_cfg_use_gpu = QCheckBox(
+            "Tăng tốc suy luận AI & Độ sâu bằng GPU rời (DirectML / CUDA — tận dụng tối đa RTX 4060)"
+        )
+        self.check_cfg_use_gpu.setChecked(bool(cfg_obs.get("use_gpu", True)))
+        obs_layout.addWidget(self.check_cfg_use_gpu)
+        a_layout.addWidget(grp_obs)
 
         btn_action_row = QHBoxLayout()
         btn_action_row.setSpacing(12)

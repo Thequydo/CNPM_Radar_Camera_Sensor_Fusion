@@ -99,7 +99,10 @@ class MainWindow(
         # Động cơ Cảnh báo, Gom sự cố & Luồng âm thanh / ghi nền (Giai đoạn 2)
         self.alert_state_machine = AlertStateMachine()
         self.incident_aggregator = IncidentAggregator(cooldown_sec=float(config_manager.get("incident_cooldown_sec", 2.0)))
-        self.sound_worker = SoundWorker(is_muted=not bool(config_manager.get("audio_alert_enabled", True)))
+        self.sound_worker = SoundWorker(
+            is_muted=not bool(config_manager.get("audio_alert_enabled", True)),
+            voice_enabled=bool(config_manager.get("voice_alert_enabled", True)),
+        )
         self.async_logger = AsyncLogWorker(self)
         self.async_logger.incident_saved.connect(self._on_new_incident_saved)
 

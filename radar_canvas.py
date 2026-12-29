@@ -6,8 +6,10 @@ Chính xác, tin cậy, không hiệu ứng trang trí thừa.
 """
 
 import math
+import time
+from collections import deque
 from PyQt6.QtWidgets import QWidget, QSizePolicy
-from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QFontMetrics, QPolygonF
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QFontMetrics, QPolygonF, QPixmap
 from PyQt6.QtCore import Qt, QPointF, pyqtSignal, QRect, QRectF
 from config import (
     RADAR_MAX_RANGE_M, DANGER_DISTANCE_M, WARN_DISTANCE_M,
@@ -33,6 +35,10 @@ class RadarCanvas(QWidget):
         self._sim_hold_frames = 0
         self._held_alert_state = None
         self._held_primary_id = None
+        self._bg_cache_key = None
+        self._bg_cache_pixmap = None
+        self._trails = {}  # target_id -> deque of (x_m, y_m, ts)
+        self._trail_max_pts = 18
         self.setMouseTracking(True)
 
     def set_primary_alert(self, alert_state, primary_target_id):
@@ -51,6 +57,7 @@ class RadarCanvas(QWidget):
             self.calibrated_replay = new_calibrated
             self._sim_hold_range = None
             self._sim_hold_frames = 0
+            self._trails.clear()
             self.update()
 
     @staticmethod
@@ -138,6 +145,7 @@ class RadarCanvas(QWidget):
             self._sim_hold_frames = 0
             self._held_alert_state = None
             self._held_primary_id = None
+            self._trails.clear()
         if self.is_monitoring != active:
             self.is_monitoring = active
             self.update()
@@ -154,8 +162,27 @@ class RadarCanvas(QWidget):
         self.update()
 
     def update_targets(self, targets):
-        """Cập nhật danh sách mục tiêu và làm tươi canvas"""
+        """Cập nhật danh sách mục tiêu, lưu vệt quỹ đạo di chuyển và làm tươi canvas"""
         self.targets = targets
+        now_t = time.monotonic()
+        active_ids = set()
+        for t in targets:
+            if not getattr(t, "valid", False):
+                continue
+            tid = t.target_id
+            active_ids.add(tid)
+            trail = self._trails.get(tid)
+            if trail is None:
+                trail = deque(maxlen=self._trail_max_pts)
+                self._trails[tid] = trail
+            if not trail or math.hypot(t.x_m - trail[-1][0], t.y_m - trail[-1][1]) >= 0.03:
+                trail.append((float(t.x_m), float(t.y_m), now_t))
+        # Dọn quỹ đạo cũ của mục tiêu đã rời khỏi vùng quét quá 1.5s
+        for tid in list(self._trails.keys()):
+            if tid not in active_ids:
+                tr = self._trails[tid]
+                if not tr or (now_t - tr[-1][2]) > 1.5:
+                    del self._trails[tid]
         self.update()
 
     def mousePressEvent(self, event):
@@ -191,6 +218,127 @@ class RadarCanvas(QWidget):
             self.target_clicked.emit(None)
         self.update()
 
+    def _get_static_backdrop(self, w: int, h: int, display_max_range: float, ring_step: int, warn_d: float, danger_d: float) -> QPixmap:
+        """Cache lớp nền tĩnh của bản đồ radar (quạt quét, vòng cự ly, tia góc, chú giải) vào QPixmap."""
+        key = (w, h, round(display_max_range, 2), int(ring_step), round(warn_d, 2), round(danger_d, 2))
+        if self._bg_cache_pixmap is not None and self._bg_cache_key == key:
+            return self._bg_cache_pixmap
+
+        pix = QPixmap(max(1, w), max(1, h))
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        # 1. Nền Panel xám than trung tính (#1E2329)
+        p.fillRect(0, 0, w, h, QColor(0x1E, 0x23, 0x29))
+
+        origin_x = w / 2.0
+        origin_y = h - 40.0
+        max_r_px = origin_y - 28.0
+        scale = max_r_px / display_max_range
+
+        # 2. Vùng quạt quét FOV 120 độ (-60 đến +60 độ), nền #161A1F
+        p.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
+        p.setBrush(QColor(0x16, 0x1A, 0x1F))
+        p.drawPie(
+            int(origin_x - max_r_px), int(origin_y - max_r_px),
+            int(max_r_px * 2), int(max_r_px * 2), 30 * 16, 120 * 16,
+        )
+
+        # 3. Phân vùng an toàn kỹ thuật (vàng & đỏ bán trong suốt)
+        r_warn_px = warn_d * scale
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(245, 158, 11, 45))
+        p.drawPie(
+            int(origin_x - r_warn_px), int(origin_y - r_warn_px),
+            int(r_warn_px * 2), int(r_warn_px * 2), 30 * 16, 120 * 16,
+        )
+
+        r_danger_px = danger_d * scale
+        p.setBrush(QColor(239, 68, 68, 70))
+        p.drawPie(
+            int(origin_x - r_danger_px), int(origin_y - r_danger_px),
+            int(r_danger_px * 2), int(r_danger_px * 2), 30 * 16, 120 * 16,
+        )
+
+        # Chú giải vùng
+        p.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
+        p.setBrush(QColor(0x16, 0x1A, 0x1F, 220))
+        p.drawRoundedRect(12, 12, 165, 64, 4, 4)
+
+        p.setFont(QFont("Segoe UI", 8))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(239, 68, 68))
+        p.drawEllipse(22, 22, 8, 8)
+        p.setPen(QColor(241, 245, 249))
+        p.drawText(36, 30, f"Báo động (< {danger_d:.1f}m)")
+
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(245, 158, 11))
+        p.drawEllipse(22, 38, 8, 8)
+        p.setPen(QColor(241, 245, 249))
+        p.drawText(36, 46, f"Cảnh báo (< {warn_d:.1f}m)")
+
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(46, 204, 113))
+        p.drawEllipse(22, 54, 8, 8)
+        p.setPen(QColor(241, 245, 249))
+        p.drawText(36, 62, f"An toàn (≥ {warn_d:.1f}m)")
+
+        if display_max_range > RADAR_MAX_RANGE_M:
+            badge_w = 138
+            badge_x = max(12, w - badge_w - 12)
+            p.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
+            p.setBrush(QColor(0x16, 0x1A, 0x1F, 220))
+            p.drawRoundedRect(badge_x, 12, badge_w, 26, 4, 4)
+            p.setPen(QColor(148, 163, 184))
+            p.drawText(badge_x + 10, 29, f"Thang đo: {int(display_max_range)} m (Auto)")
+
+        # 4. Các cung tròn cự ly kỹ thuật
+        p.setFont(QFont("Segoe UI", 9))
+        pen_ring = QPen(QColor(0x2A, 0x31, 0x3A), 1, Qt.PenStyle.SolidLine)
+        for m in range(ring_step, int(display_max_range) + 1, ring_step):
+            r_px = m * scale
+            p.setPen(pen_ring)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawArc(
+                int(origin_x - r_px), int(origin_y - r_px),
+                int(r_px * 2), int(r_px * 2), 30 * 16, 120 * 16,
+            )
+            p.setPen(QColor(148, 163, 184))
+            p.drawText(int(origin_x + 6), int(origin_y - r_px + 12), f"{m}m")
+
+        # 5. Các tia phân chia góc quét (-60, -30, 0, +30, +60 độ)
+        pen_ray = QPen(QColor(0x2A, 0x31, 0x3A), 1)
+        p.setPen(pen_ray)
+        for ang in (-60, -30, 0, 30, 60):
+            rad = math.radians(ang)
+            end_x = origin_x + max_r_px * math.sin(rad)
+            end_y = origin_y - max_r_px * math.cos(rad)
+            p.drawLine(QPointF(origin_x, origin_y), QPointF(end_x, end_y))
+            lbl_text = "0°" if ang == 0 else f"{ang:+d}°"
+            lbl_x = origin_x + (max_r_px + 14) * math.sin(rad) - (8 if ang == 0 else 12)
+            lbl_y = origin_y - (max_r_px + 14) * math.cos(rad) + 4
+            p.setPen(QColor(148, 163, 184))
+            p.drawText(int(lbl_x), int(lbl_y), lbl_text)
+            p.setPen(pen_ray)
+
+        # 6. Vị trí cảm biến Radar trung tâm (HOST)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(43, 108, 176))
+        p.drawPolygon(QPolygonF([
+            QPointF(origin_x, origin_y - 10),
+            QPointF(origin_x - 8, origin_y + 6),
+            QPointF(origin_x + 8, origin_y + 6),
+        ]))
+        p.setPen(QColor(148, 163, 184))
+        p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        p.drawText(int(origin_x - 18), int(origin_y + 20), "Radar")
+        p.end()
+
+        self._bg_cache_key = key
+        self._bg_cache_pixmap = pix
+        return pix
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -198,23 +346,12 @@ class RadarCanvas(QWidget):
         w = self.width()
         h = self.height()
 
-        # 1. Nền Panel xám than trung tính (#1E2329)
-        painter.fillRect(0, 0, w, h, QColor(0x1E, 0x23, 0x29))
-
-        # Tọa độ gốc cảm biến
         origin_x = w / 2.0
         origin_y = h - 40.0
         max_r_px = origin_y - 28.0
 
-        # Tự thu phóng (Auto-range): Live giữ chuẩn 4m/6m; Mô phỏng tầm xa giữ ổn định có trễ thu nhỏ
         display_max_range, ring_step = self._get_stabilized_range_and_step(self.targets, advance_hold=True)
         scale = max_r_px / display_max_range
-
-        # 2. Vùng quạt quét FOV 120 độ (-60 đến +60 độ), nền #161A1F
-        painter.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
-        painter.setBrush(QColor(0x16, 0x1A, 0x1F))
-        painter.drawPie(int(origin_x - max_r_px), int(origin_y - max_r_px), 
-                        int(max_r_px * 2), int(max_r_px * 2), 30 * 16, 120 * 16)
 
         cfg = config_manager.data
         warn_d = float(cfg.get("warn_distance_m", WARN_DISTANCE_M))
@@ -223,103 +360,9 @@ class RadarCanvas(QWidget):
         danger_ttc = float(cfg.get("danger_ttc_sec", DANGER_TTC_SEC))
         min_closing = float(cfg.get("min_closing_speed_mps", 0.3))
 
-        # 3. Phân vùng an toàn kỹ thuật (đỏ / vàng tươi bán trong suốt)
-        # Vùng cảnh báo vàng (r < warn_d)
-        r_warn_px = warn_d * scale
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(245, 158, 11, 45))  # #F59E0B vàng hổ phách tươi bán trong suốt
-        painter.drawPie(int(origin_x - r_warn_px), int(origin_y - r_warn_px), 
-                        int(r_warn_px * 2), int(r_warn_px * 2), 30 * 16, 120 * 16)
-
-        # Vùng nguy cơ va chạm đỏ (r < danger_d)
-        r_danger_px = danger_d * scale
-        painter.setBrush(QColor(239, 68, 68, 70))  # #EF4444 đỏ rực bán trong suốt
-        painter.drawPie(int(origin_x - r_danger_px), int(origin_y - r_danger_px), 
-                        int(r_danger_px * 2), int(r_danger_px * 2), 30 * 16, 120 * 16)
-
-        # Chú giải vùng (Báo động, Cảnh báo, An toàn) trực quan trên góc bản đồ
-        painter.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
-        painter.setBrush(QColor(0x16, 0x1A, 0x1F, 220))
-        painter.drawRoundedRect(12, 12, 165, 64, 4, 4)
-
-        font_legend = QFont("Segoe UI", 8)
-        painter.setFont(font_legend)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(239, 68, 68))
-        painter.drawEllipse(22, 22, 8, 8)
-        painter.setPen(QColor(241, 245, 249))
-        painter.drawText(36, 30, f"Báo động (< {danger_d:.1f}m)")
-
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(245, 158, 11))
-        painter.drawEllipse(22, 38, 8, 8)
-        painter.setPen(QColor(241, 245, 249))
-        painter.drawText(36, 46, f"Cảnh báo (< {warn_d:.1f}m)")
-
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(46, 204, 113))
-        painter.drawEllipse(22, 54, 8, 8)
-        painter.setPen(QColor(241, 245, 249))
-        painter.drawText(36, 62, f"An toàn (≥ {warn_d:.1f}m)")
-
-        if display_max_range > RADAR_MAX_RANGE_M:
-            badge_w = 138
-            badge_x = max(12, w - badge_w - 12)
-            painter.setPen(QPen(QColor(0x2A, 0x31, 0x3A), 1))
-            painter.setBrush(QColor(0x16, 0x1A, 0x1F, 220))
-            painter.drawRoundedRect(badge_x, 12, badge_w, 26, 4, 4)
-            painter.setPen(QColor(148, 163, 184))
-            painter.drawText(badge_x + 10, 29, f"Thang đo: {int(display_max_range)} m (Auto)")
-
-        # 4. Các cung tròn cự ly kỹ thuật (nét liền mảnh #2A313A)
-        font_metrics = QFont("Segoe UI", 9)
-        painter.setFont(font_metrics)
-
-        pen_ring = QPen(QColor(0x2A, 0x31, 0x3A), 1, Qt.PenStyle.SolidLine)
-        for m in range(ring_step, int(display_max_range) + 1, ring_step):
-            r_px = m * scale
-            painter.setPen(pen_ring)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawArc(int(origin_x - r_px), int(origin_y - r_px), 
-                            int(r_px * 2), int(r_px * 2), 30 * 16, 120 * 16)
-
-            # Nhãn khoảng cách
-            painter.setPen(QColor(148, 163, 184))
-            label_y = origin_y - r_px + 12
-            painter.drawText(int(origin_x + 6), int(label_y), f"{m}m")
-
-        # 5. Các tia phân chia góc quét (chuẩn 30 độ: -60, -30, 0, +30, +60 độ)
-        angles = [-60, -30, 0, 30, 60]
-        pen_ray = QPen(QColor(0x2A, 0x31, 0x3A), 1)
-        painter.setPen(pen_ray)
-
-        for ang in angles:
-            rad = math.radians(ang)
-            end_x = origin_x + max_r_px * math.sin(rad)
-            end_y = origin_y - max_r_px * math.cos(rad)
-            painter.drawLine(QPointF(origin_x, origin_y), QPointF(end_x, end_y))
-
-            # Nhãn góc (0° chuẩn xác không dấu +, các góc khác hiển thị rõ)
-            lbl_text = "0°" if ang == 0 else f"{ang:+d}°"
-            lbl_x = origin_x + (max_r_px + 14) * math.sin(rad) - (8 if ang == 0 else 12)
-            lbl_y = origin_y - (max_r_px + 14) * math.cos(rad) + 4
-            painter.setPen(QColor(148, 163, 184))
-            painter.drawText(int(lbl_x), int(lbl_y), lbl_text)
-            painter.setPen(pen_ray)
-
-        # 6. Vị trí cảm biến Radar trung tâm (HOST)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(43, 108, 176))  # Xanh dương dịu #2B6CB0
-        triangle = QPolygonF([
-            QPointF(origin_x, origin_y - 10),
-            QPointF(origin_x - 8, origin_y + 6),
-            QPointF(origin_x + 8, origin_y + 6)
-        ])
-        painter.drawPolygon(triangle)
-        
-        painter.setPen(QColor(148, 163, 184))
-        painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-        painter.drawText(int(origin_x - 18), int(origin_y + 20), "Radar")
+        # Vẽ nhanh toàn bộ nền tĩnh từ QPixmap cache (chỉ vẽ lại khi thay đổi kích thước/thang đo/ngưỡng)
+        backdrop = self._get_static_backdrop(w, h, display_max_range, ring_step, warn_d, danger_d)
+        painter.drawPixmap(0, 0, backdrop)
 
         # 7. Vẽ các mục tiêu quan trắc thực tế (Không dùng glow, không dùng neon)
         in_range_targets = []
@@ -393,6 +436,20 @@ class RadarCanvas(QWidget):
                 core_color = QColor(243, 156, 18)  # #F39C12 - Vùng cảnh báo vàng
             else:
                 core_color = QColor(46, 204, 113)  # #2ECC71 - An toàn
+
+            # Vệt quỹ đạo chuyển động mờ dần trong ~1.8s gần nhất (Trajectory Trail)
+            trail = self._trails.get(t.target_id)
+            if trail and len(trail) >= 2:
+                pts_px = []
+                for hx, hy, _hts in trail:
+                    heff_x = -hx if (self.invert_x and not self.calibrated_replay) else hx
+                    pts_px.append(QPointF(origin_x + heff_x * scale, origin_y - hy * scale))
+                n_seg = len(pts_px) - 1
+                for si in range(n_seg):
+                    frac = (si + 1) / float(n_seg)
+                    tr_col = QColor(core_color.red(), core_color.green(), core_color.blue(), int(35 + 145 * frac))
+                    painter.setPen(QPen(tr_col, 1.2 + 1.4 * frac, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    painter.drawLine(pts_px[si], pts_px[si + 1])
 
             # Nếu mục tiêu đang được chọn: vẽ vòng viền trắng nét liền mảnh
             if t.target_id == self.selected_target_id:

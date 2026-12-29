@@ -993,8 +993,8 @@ class FusionEngine:
                     angular_vel_deg_s=0.0,
                 ))
             else:
-                # Chưa có số đo cự ly từ Radar: không bịa khoảng cách và không mặc định tô xanh lá An toàn
-                label = f"{det.class_name} · Chưa đo"
+                # Chưa có số đo cự ly từ Radar: khung xám trung tính chỉ hiển thị tên vật, không bịa khoảng cách
+                label = f"{det.class_name}"
                 fused_list.append(FusedObject(
                     id=-1,
                     detection=det,

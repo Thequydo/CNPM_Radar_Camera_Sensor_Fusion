@@ -376,7 +376,7 @@ def test_camera_first_demo_scenario_person_book_and_ghost_rejection():
     assoc_same = [f for f in f2_same_d if f.is_associated]
     cam_same = [f for f in f2_same_d if f.sensor_mode == "CAMERA_ONLY"]
     assert len(assoc_same) == 1 and assoc_same[0].detection.class_name == "Người" and "2.0 m" in assoc_same[0].display_label
-    assert len(cam_same) == 1 and cam_same[0].detection.class_name == "Sách" and "Chưa đo" in cam_same[0].display_label
+    assert len(cam_same) == 1 and cam_same[0].detection.class_name == "Sách" and cam_same[0].display_label == "Sách" and cam_same[0].threat_level == "UNMEASURED"
 
     f2_nodmap = engine.fuse([r1], [person_det, book_det], frame_shape, now_ts=10.3, depth_map=None)
     assoc_nod = [f for f in f2_nodmap if f.is_associated]
@@ -425,7 +425,7 @@ def test_depth_anything_relative_front_back_ordering_never_invents_meters():
     unmeas1 = [f for f in res_front if f.sensor_mode == "CAMERA_ONLY"]
     assert len(assoc1) == 1 and assoc1[0].detection.class_name == "Sách"
     assert len(unmeas1) == 1 and unmeas1[0].detection.class_name == "Người"
-    assert unmeas1[0].threat_level == "UNMEASURED" and "Chưa đo" in unmeas1[0].display_label
+    assert unmeas1[0].threat_level == "UNMEASURED" and unmeas1[0].display_label == "Người" and unmeas1[0].threat_color_bgr == (168, 155, 140)
 
     # TH2: Ghế nằm PHÍA SAU Người (z_chair=5 < z_person=14) -> Người phải giữ khoảng cách Radar!
     engine2 = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
@@ -436,7 +436,7 @@ def test_depth_anything_relative_front_back_ordering_never_invents_meters():
     unmeas2 = [f for f in res_back if f.sensor_mode == "CAMERA_ONLY"]
     assert len(assoc2) == 1 and assoc2[0].detection.class_name == "Người"
     assert len(unmeas2) == 1 and unmeas2[0].detection.class_name == "Ghế"
-    assert unmeas2[0].threat_level == "UNMEASURED" and "Chưa đo" in unmeas2[0].display_label
+    assert unmeas2[0].threat_level == "UNMEASURED" and unmeas2[0].display_label == "Ghế" and unmeas2[0].threat_color_bgr == (168, 155, 140)
 
 
 def test_two_same_azimuth_targets_order_invariant_with_depth_rank_coupling():
@@ -585,7 +585,7 @@ def test_stale_radar_and_stale_yolo_rejected_by_freshness_gates():
     res_stale_rad = eng1.fuse([r1], [person_det], frame_shape, now_ts=10.0, radar_ts=8.0, det_ts=9.95)
     assert [f for f in res_stale_rad if f.is_associated] == []
     cam_only = [f for f in res_stale_rad if f.sensor_mode == "CAMERA_ONLY"]
-    assert len(cam_only) == 1 and cam_only[0].threat_level == "UNMEASURED" and "Chưa đo" in cam_only[0].display_label
+    assert len(cam_only) == 1 and cam_only[0].threat_level == "UNMEASURED" and cam_only[0].display_label == "Người"
 
     # TH2: YOLO trễ 2.0s
     eng2 = FusionEngine(hfov_deg=65.0, invert_radar_x=False)

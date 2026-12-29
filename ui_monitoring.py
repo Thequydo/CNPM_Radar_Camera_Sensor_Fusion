@@ -1338,7 +1338,7 @@ class MonitoringMixin:
             self.sound_worker.set_severity(alert_state)
             if alert_state == AlertSeverity.DANGER and primary_target is not None:
                 self.sound_worker.announce_directional_alert(
-                    f"Cảnh báo va chạm {dir_txt}, {primary_name} cách {primary_target.distance_m:.1f} mét"
+                    f"Cảnh báo, có vật cản {dir_txt}, cách {primary_target.distance_m:.1f} mét"
                 )
 
         # Cập nhật gom sự cố (gắn chính xác loại đối tượng đã ghép cặp hoặc 'Vật cản (Radar)' nếu là vật thể lạ)

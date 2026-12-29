@@ -390,6 +390,41 @@ def test_camera_first_demo_scenario_person_book_and_ghost_rejection():
     assert np.array_equal(rendered, img)
 
 
+def test_depth_anything_relative_front_back_ordering_never_invents_meters():
+    """
+    Depth Anything V2 chỉ dùng xếp thứ tự gần–xa (trước/sau), không bao giờ bịa số mét:
+    - Sách ở TRƯỚC Người (z_rel cao hơn) -> nhận khoảng cách thật từ Radar; Người không bị bịa số mét (UNMEASURED).
+    - Ghế ở SAU Người (z_rel thấp hơn) -> KHÔNG cướp khoảng cách của Người; Người nhận cự ly Radar, Ghế ở trạng thái Chưa đo.
+    """
+    engine = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
+    frame_shape = (720, 1280)
+    person_det = Detection(x1=460.0, y1=100.0, x2=820.0, y2=690.0, confidence=0.92, class_id=0, class_name="Người")
+    book_det = Detection(x1=550.0, y1=260.0, x2=730.0, y2=480.0, confidence=0.72, class_id=28, class_name="Sách")
+    chair_det = Detection(x1=520.0, y1=280.0, x2=740.0, y2=620.0, confidence=0.68, class_id=23, class_name="Ghế")
+    r_target = TrackedTarget(target_id=1, x_m=0.0, y_m=1.2, speed_kmh=-1.0, valid=True, closing_speed_mps=0.35, ttc_sec=3.4, age_frames=8)
+
+    # TH1: Sách ở TRƯỚC Người (z_book=24 > z_person=10)
+    dmap_front = np.full((224, 224), 10.0, dtype=np.float32)
+    dmap_front[80:150, 95:130] = 24.0
+    res_front = engine.fuse([r_target], [person_det, book_det], frame_shape, depth_map=dmap_front)
+    assoc1 = [f for f in res_front if f.is_associated]
+    unmeas1 = [f for f in res_front if f.sensor_mode == "CAMERA_ONLY"]
+    assert len(assoc1) == 1 and assoc1[0].detection.class_name == "Sách"
+    assert len(unmeas1) == 1 and unmeas1[0].detection.class_name == "Người"
+    assert unmeas1[0].threat_level == "UNMEASURED" and "Chưa đo" in unmeas1[0].display_label
+
+    # TH2: Ghế nằm PHÍA SAU Người (z_chair=5 < z_person=14) -> Người phải giữ khoảng cách Radar!
+    dmap_back = np.full((224, 224), 14.0, dtype=np.float32)
+    dmap_back[85:195, 90:130] = 5.0
+    res_back = engine.fuse([r_target], [person_det, chair_det], frame_shape, depth_map=dmap_back)
+    assoc2 = [f for f in res_back if f.is_associated]
+    unmeas2 = [f for f in res_back if f.sensor_mode == "CAMERA_ONLY"]
+    assert len(assoc2) == 1 and assoc2[0].detection.class_name == "Người"
+    assert len(unmeas2) == 1 and unmeas2[0].detection.class_name == "Ghế"
+    assert unmeas2[0].threat_level == "UNMEASURED" and "Chưa đo" in unmeas2[0].display_label
+
+
+
 
 
 

@@ -319,40 +319,49 @@ def test_yolo_world_open_vocabulary_onnx_loads_custom_classes_and_infers():
     assert lat_ms > 0.0
 
 
-def test_concurrent_directml_detector_thread_safety():
+def test_concurrent_directml_detector_and_depth_thread_safety():
     """
     Kiểm thử chống văng tiến trình (Access Violation 0xC0000005 trên DirectML / D3D12)
-    khi nhiều luồng gọi suy luận YOLO-World / YOLOv8n đồng thời qua khóa ORT_GPU_LOCK.
+    khi YOLO-World v2 Medium và Depth Anything V2 chạy song song trên 2 luồng GPU qua ORT_GPU_LOCK.
     """
     import threading
+    from depth_worker import DepthEstimator
 
     base_dir = os.path.join(os.path.dirname(__file__), "..", "models")
     world_path = os.path.join(base_dir, "yolov8m-worldv2.onnx")
-    nano_path = os.path.join(base_dir, "yolov8n.onnx")
-    if not (os.path.exists(world_path) and os.path.exists(nano_path)):
-        pytest.skip("Thiếu mô hình YOLO-World hoặc YOLOv8n ONNX")
+    depth_path = os.path.join(base_dir, "depth_anything_v2_small_fp16.onnx")
+    if not (os.path.exists(world_path) and os.path.exists(depth_path)):
+        pytest.skip("Thiếu mô hình YOLO-World M hoặc Depth Anything V2 ONNX")
 
     det_world = YOLOv8Detector(world_path, conf_thresh=0.45, detect_all_obstacles=True, use_gpu=True)
-    det_nano = YOLOv8Detector(nano_path, conf_thresh=0.45, detect_all_obstacles=True, use_gpu=True)
-    assert det_world.is_ready and det_nano.is_ready
+    dep = DepthEstimator(depth_path, input_size=224, use_gpu=True)
+    assert det_world.is_ready and dep.is_ready
 
     frame = np.full((480, 640, 3), 128, dtype=np.uint8)
     errors = []
 
-    def _run_worker(detector_obj, n_iters):
+    def _run_yolo():
         try:
-            for _ in range(n_iters):
-                dets, lat = detector_obj.detect(frame)
+            for _ in range(15):
+                dets, lat = det_world.detect(frame)
                 assert isinstance(dets, list) and lat > 0.0
         except Exception as exc:
             errors.append(exc)
 
-    t1 = threading.Thread(target=_run_worker, args=(det_world, 15))
-    t2 = threading.Thread(target=_run_worker, args=(det_nano, 15))
+    def _run_depth():
+        try:
+            for _ in range(12):
+                dm, lat = dep.estimate(frame)
+                assert dm is not None and dm.shape == (224, 224) and lat > 0.0
+        except Exception as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=_run_yolo)
+    t2 = threading.Thread(target=_run_depth)
     t1.start()
     t2.start()
-    t1.join(timeout=20.0)
-    t2.join(timeout=20.0)
+    t1.join(timeout=25.0)
+    t2.join(timeout=25.0)
     assert not t1.is_alive() and not t2.is_alive()
     assert errors == []
 

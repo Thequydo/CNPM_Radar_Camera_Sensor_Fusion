@@ -31,6 +31,7 @@ a = Analysis(
         'camera_worker',
         'config',
         'database',
+        'depth_worker',
         'detector_worker',
         'fusion_engine',
         'login_dialog',

@@ -39,6 +39,10 @@ except Exception:
 
 from detector_worker import Detection
 from radar_parser import TrackedTarget
+try:
+    from depth_worker import sample_box_relative_depth
+except Exception:
+    sample_box_relative_depth = None
 
 
 @dataclass
@@ -267,6 +271,7 @@ class IAssociator(ABC):
         frame_w: float,
         frame_h: float,
         inf_cost: float = 1e6,
+        depth_map: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """Trả về (cost_mat, prob_mat) phục vụ giải ghép cặp 1-1 Hungarian."""
 
@@ -309,6 +314,7 @@ class MahalanobisAssociator(IAssociator):
         frame_w: float,
         frame_h: float,
         inf_cost: float = 1e6,
+        depth_map: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         n_r = len(projected_radar)
         n_d = len(detections)
@@ -320,8 +326,37 @@ class MahalanobisAssociator(IAssociator):
         fx = (frame_w / 2.0) / math.tan(half_fov_rad)
         tan_sigma_theta = math.tan(math.radians(3.5))  # ~3.5 độ sai số góc HLK-LD2450
 
+        # Lấy độ sâu tương đối (Depth Anything V2: z_rel càng lớn = càng gần) cho từng khung bao
+        # CHỈ dùng để phân biệt thứ tự trước – sau, TUYỆT ĐỐI không quy đổi thành số mét ảo.
+        # Khi một khung lớn (vd: Người) bị khung nhỏ chồng lên (vd: Sách/Cặp giơ phía trước),
+        # loại trừ vùng khung nhỏ để đo đúng độ sâu bề mặt thật của chủ thể phía sau.
+        det_z_rel: List[Optional[float]] = [None] * n_d
+        if depth_map is not None and sample_box_relative_depth is not None:
+            ih, iw = int(frame_h), int(frame_w)
+            areas = [max(1.0, d.width * d.height) for d in detections]
+            for d_idx, det in enumerate(detections):
+                excl: List[Tuple[float, float, float, float]] = []
+                for o_idx, odet in enumerate(detections):
+                    if o_idx == d_idx or areas[o_idx] > 0.85 * areas[d_idx]:
+                        continue
+                    ix1 = max(det.x1, odet.x1)
+                    iy1 = max(det.y1, odet.y1)
+                    ix2 = min(det.x2, odet.x2)
+                    iy2 = min(det.y2, odet.y2)
+                    if ix2 > ix1 and iy2 > iy1:
+                        inter = (ix2 - ix1) * (iy2 - iy1)
+                        if (inter / areas[o_idx]) >= 0.25:
+                            excl.append((odet.x1, odet.y1, odet.x2, odet.y2))
+                det_z_rel[d_idx] = sample_box_relative_depth(
+                    depth_map,
+                    (det.x1, det.y1, det.x2, det.y2),
+                    (ih, iw),
+                    percentile=50.0 if excl else 70.0,
+                    exclude_boxes_xyxy=excl or None,
+                )
+
         # Nhận diện các vật cản cầm tay / tiền cảnh (vd: Cặp/Balo, Cái bút, Sách, Điện thoại...)
-        # đang được giơ phía trước một khung Người ở cự ly gần (hỗ trợ cả vật mảnh như cái bút).
+        # đang được giơ phía trước một khung Người ở cự ly gần, có kiểm chứng trước–sau bằng Depth Anything V2.
         core_traffic_ids = {0, 1, 2, 3, 5, 7}
         person_indices = [i for i, d in enumerate(detections) if getattr(d, "class_id", -1) == 0]
         fg_to_host_persons: Dict[int, List[int]] = {}
@@ -342,7 +377,14 @@ class MahalanobisAssociator(IAssociator):
                 if ix2 > ix1 and iy2 > iy1:
                     inter = (ix2 - ix1) * (iy2 - iy1)
                     if (inter / d_area) >= 0.25 and d_area <= 0.85 * p_area:
-                        hosts.append(p_idx)
+                        z_fg = det_z_rel[d_idx]
+                        z_p = det_z_rel[p_idx]
+                        if z_fg is not None and z_p is not None:
+                            # Chỉ coi là vật cầm tay tiền cảnh nếu Depth Anything V2 xác nhận thực sự ở GẦN hơn Người
+                            if z_fg >= z_p * 1.03:
+                                hosts.append(p_idx)
+                        else:
+                            hosts.append(p_idx)
             if hosts:
                 fg_to_host_persons[d_idx] = hosts
 
@@ -363,6 +405,14 @@ class MahalanobisAssociator(IAssociator):
                     if (fg_det.x1 - 30.0) <= px <= (fg_det.x2 + 30.0):
                         penalized_persons.update(hosts)
 
+            # Nếu có nhiều ứng viên cùng nằm trên tia chiếu Radar, dùng Depth Anything V2 ưu tiên vật GẦN NHẤT
+            beam_z_vals = [
+                det_z_rel[i]
+                for i, det in enumerate(detections)
+                if det_z_rel[i] is not None and (det.x1 - 35.0) <= px <= (det.x2 + 35.0)
+            ]
+            max_beam_z = max(beam_z_vals) if len(beam_z_vals) >= 2 else None
+
             for d_idx, det in enumerate(detections):
                 cx = det.cx
                 w_box = det.width
@@ -376,11 +426,17 @@ class MahalanobisAssociator(IAssociator):
                 if (det.x1 - 95 <= px <= det.x2 + 95) and (maha_sq <= 6.5 or diff <= gate_px):
                     base_cost = maha_sq + 0.002 * diff
                     if is_close_fg and d_idx in fg_to_host_persons and (det.x1 - 30.0) <= px <= (det.x2 + 30.0):
-                        # Ưu tiên ghép điểm radar gần với vật cản cầm/giơ phía trước (vd: Cặp/Balo)
+                        # Ưu tiên ghép điểm radar gần với vật cản cầm/giơ phía trước (vd: Sách, Cặp/Balo, Cái bút)
                         base_cost = base_cost * 0.30
                     elif d_idx in penalized_persons:
                         # Đẩy chi phí người đứng sau lên để không cướp điểm radar của vật giơ phía trước
                         base_cost = base_cost + 2.2
+                    elif max_beam_z is not None and det_z_rel[d_idx] is not None and (det.x1 - 35.0) <= px <= (det.x2 + 35.0):
+                        # Phân biệt thứ tự gần – xa trên cùng hướng nhìn: phạt vật ở nền phía sau (z_rel thấp hơn hẳn)
+                        if det_z_rel[d_idx] < max_beam_z * 0.85:
+                            base_cost = base_cost + 1.6
+                        elif det_z_rel[d_idx] >= max_beam_z * 0.97:
+                            base_cost = max(0.0, base_cost - 0.35)
                     cost_mat[r_idx, d_idx] = base_cost
 
         return cost_mat, None
@@ -478,6 +534,7 @@ class FusionEngine:
         danger_ttc_s: float = 1.8,
         radar_dt_sec: float = 0.0,
         now_ts: Optional[float] = None,
+        depth_map: Optional[np.ndarray] = None,
     ) -> List[FusedObject]:
         """
         Thực hiện ghép cặp tối ưu toàn cục 1-1 bằng Mahalanobis + Hungarian Assignment,
@@ -518,9 +575,14 @@ class FusionEngine:
         INF_COST = 1e6
         n_r = len(projected_radar)
         n_d = len(detections)
-        cost_mat, prob_mat = self.associator.build_cost_matrix(
-            projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST
-        )
+        if isinstance(self.associator, MahalanobisAssociator):
+            cost_mat, prob_mat = self.associator.build_cost_matrix(
+                projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST, depth_map=depth_map
+            )
+        else:
+            cost_mat, prob_mat = self.associator.build_cost_matrix(
+                projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST
+            )
 
         matched_radar = set()
         matched_det = set()
@@ -668,15 +730,16 @@ class FusionEngine:
                     angular_vel_deg_s=0.0,
                 ))
             else:
-                label = f"{det.class_name}"
+                # Chưa có số đo cự ly từ Radar: không bịa khoảng cách và không mặc định tô xanh lá An toàn
+                label = f"{det.class_name} · Chưa đo"
                 fused_list.append(FusedObject(
                     id=-1,
                     detection=det,
                     radar_target=None,
                     projected_px=None,
                     is_associated=False,
-                    threat_level="SAFE",
-                    threat_color_bgr=(60, 200, 60), # Xanh bám khung YOLO liên tục ngay cả khi radar nhiễu
+                    threat_level="UNMEASURED",
+                    threat_color_bgr=(168, 155, 140),  # Xám trung tính (phân biệt rõ với SAFE xanh lá đã đo)
                     display_label=label,
                     sensor_mode="CAMERA_ONLY",
                     angular_vel_deg_s=0.0,

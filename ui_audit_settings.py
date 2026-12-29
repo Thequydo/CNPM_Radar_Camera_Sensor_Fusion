@@ -65,6 +65,7 @@ class AuditSettingsMixin:
         self.detect_all_obstacles = bool(cfg.get("detect_all_obstacles", True))
         self.show_radar_only_obstacles = bool(cfg.get("show_radar_only_obstacles", False))
         self.use_gpu = bool(cfg.get("use_gpu", True))
+        self.depth_enabled = bool(cfg.get("depth_enabled", True))
         self.voice_alert_enabled = bool(cfg.get("voice_alert_enabled", True))
 
     # ================= 1. TRANG ĐĂNG NHẬP (LOGIN PAGE) =================
@@ -460,6 +461,8 @@ class AuditSettingsMixin:
                 self.check_cfg_all_obstacles.setChecked(bool(cfg.get("detect_all_obstacles", True)))
             if hasattr(self, "check_cfg_radar_only_obs"):
                 self.check_cfg_radar_only_obs.setChecked(bool(cfg.get("show_radar_only_obstacles", False)))
+            if hasattr(self, "check_cfg_depth"):
+                self.check_cfg_depth.setChecked(bool(cfg.get("depth_enabled", True)))
             if hasattr(self, "check_cfg_voice"):
                 self.check_cfg_voice.setChecked(bool(cfg.get("voice_alert_enabled", True)))
             if hasattr(self, "check_cfg_use_gpu"):
@@ -471,6 +474,9 @@ class AuditSettingsMixin:
                 self.detector_worker.set_model_path(str(cfg.get("detector_model_path", "models/yolov8m-worldv2.onnx")))
                 self.detector_worker.set_detect_all_obstacles(bool(cfg.get("detect_all_obstacles", True)))
                 self.detector_worker.set_use_gpu(bool(cfg.get("use_gpu", True)))
+            if hasattr(self, "depth_worker"):
+                self.depth_worker.set_enabled(bool(cfg.get("depth_enabled", True)))
+                self.depth_worker.set_use_gpu(bool(cfg.get("use_gpu", True)))
             if hasattr(self, "sound_worker"):
                 self.sound_worker.set_voice_enabled(bool(cfg.get("voice_alert_enabled", True)))
             if hasattr(self, "_refresh_ai_device_badge"):
@@ -485,6 +491,7 @@ class AuditSettingsMixin:
         detect_all = self.check_cfg_all_obstacles.isChecked() if hasattr(self, "check_cfg_all_obstacles") else bool(config_manager.get("detect_all_obstacles", True))
         show_radar_obs = self.check_cfg_radar_only_obs.isChecked() if hasattr(self, "check_cfg_radar_only_obs") else bool(config_manager.get("show_radar_only_obstacles", False))
         use_gpu = self.check_cfg_use_gpu.isChecked() if hasattr(self, "check_cfg_use_gpu") else bool(config_manager.get("use_gpu", True))
+        depth_on = self.check_cfg_depth.isChecked() if hasattr(self, "check_cfg_depth") else bool(config_manager.get("depth_enabled", True))
         voice_on = self.check_cfg_voice.isChecked() if hasattr(self, "check_cfg_voice") else bool(config_manager.get("voice_alert_enabled", True))
         model_path = (
             str(self.combo_cfg_ai_model.currentData())
@@ -507,6 +514,7 @@ class AuditSettingsMixin:
             "detect_all_obstacles": detect_all,
             "show_radar_only_obstacles": show_radar_obs,
             "use_gpu": use_gpu,
+            "depth_enabled": depth_on,
             "voice_alert_enabled": voice_on,
         }
         config_manager.update(new_settings)
@@ -515,6 +523,11 @@ class AuditSettingsMixin:
             self.detector_worker.set_model_path(model_path)
             self.detector_worker.set_detect_all_obstacles(detect_all)
             self.detector_worker.set_use_gpu(use_gpu)
+        if hasattr(self, "depth_worker"):
+            self.depth_worker.set_enabled(depth_on)
+            self.depth_worker.set_use_gpu(use_gpu)
+            if not depth_on:
+                self.current_depth_map = None
         if hasattr(self, "sound_worker"):
             self.sound_worker.set_voice_enabled(voice_on)
         if hasattr(self, "_refresh_ai_device_badge"):

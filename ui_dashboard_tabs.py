@@ -960,6 +960,12 @@ class DashboardTabsMixin:
         self.check_cfg_radar_only_obs.setChecked(bool(cfg_obs.get("show_radar_only_obstacles", False)))
         obs_layout.addWidget(self.check_cfg_radar_only_obs)
 
+        self.check_cfg_depth = QCheckBox(
+            "Dùng Depth Anything V2 phân biệt vật trước – vật sau (chỉ xếp thứ tự gần–xa, không bịa số mét)"
+        )
+        self.check_cfg_depth.setChecked(bool(cfg_obs.get("depth_enabled", True)))
+        obs_layout.addWidget(self.check_cfg_depth)
+
         self.check_cfg_voice = QCheckBox(
             "Phát giọng nói tiếng Việt cảnh báo chỉ hướng (bên Trái / phía Trước / bên Phải) khi có nguy cơ va chạm"
         )

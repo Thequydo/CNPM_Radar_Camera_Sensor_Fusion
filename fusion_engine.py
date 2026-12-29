@@ -39,10 +39,6 @@ except Exception:
 
 from detector_worker import Detection
 from radar_parser import TrackedTarget
-try:
-    from depth_worker import sample_box_relative_depth
-except Exception:
-    sample_box_relative_depth = None
 
 
 @dataclass
@@ -56,10 +52,9 @@ class FusedObject:
     threat_level: str = "SAFE"             # SAFE | WARN | DANGER
     threat_color_bgr: Tuple[int, int, int] = (60, 200, 60) # Mặc định xanh lá
     display_label: str = ""                # Nhãn hiển thị
-    sensor_mode: str = "FUSED"             # FUSED | RADAR_ONLY | CAMERA_ONLY | RCS_ASSIST | DEPTH_ASSIST
+    sensor_mode: str = "FUSED"             # FUSED | RADAR_ONLY | CAMERA_ONLY | RCS_ASSIST
     angular_vel_deg_s: float = 0.0         # Tốc độ góc phương vị (độ/giây)
-    assoc_confidence: Optional[float] = None  # Xác suất ghép cặp MLP (nếu chạy ai_mlp)
-    depth_distance_m: Optional[float] = None  # Khoảng cách ước lượng từ bản đồ độ sâu hiệu chuẩn theo Radar
+    assoc_confidence: Optional[float] = None  # Xác suất ghép cặp (nếu có)
 
 
 def project_radar_to_camera_x(
@@ -272,7 +267,6 @@ class IAssociator(ABC):
         frame_w: float,
         frame_h: float,
         inf_cost: float = 1e6,
-        depth_map: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """Trả về (cost_mat, prob_mat) phục vụ giải ghép cặp 1-1 Hungarian."""
 
@@ -315,7 +309,6 @@ class MahalanobisAssociator(IAssociator):
         frame_w: float,
         frame_h: float,
         inf_cost: float = 1e6,
-        depth_map: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         n_r = len(projected_radar)
         n_d = len(detections)
@@ -327,8 +320,8 @@ class MahalanobisAssociator(IAssociator):
         fx = (frame_w / 2.0) / math.tan(half_fov_rad)
         tan_sigma_theta = math.tan(math.radians(3.5))  # ~3.5 độ sai số góc HLK-LD2450
 
-        # Nhận diện các vật cản cầm tay / tiền cảnh (vd: Cặp/Balo, Cái bút, Túi xách, Laptop, Ghế...)
-        # đang được giơ phía trước một khung Người (có đối chiếu bản đồ độ sâu Depth Anything nếu có).
+        # Nhận diện các vật cản cầm tay / tiền cảnh (vd: Cặp/Balo, Cái bút, Túi xách, Laptop...)
+        # đang được giơ phía trước một khung Người ở cự ly gần.
         core_traffic_ids = {0, 1, 2, 3, 5, 7}
         person_indices = [i for i, d in enumerate(detections) if getattr(d, "class_id", -1) == 0]
         fg_to_host_persons: Dict[int, List[int]] = {}
@@ -349,14 +342,7 @@ class MahalanobisAssociator(IAssociator):
                 if ix2 > ix1 and iy2 > iy1:
                     inter = (ix2 - ix1) * (iy2 - iy1)
                     if (inter / d_area) >= 0.45 and d_area <= 0.80 * p_area:
-                        is_phys_closer = True
-                        if depth_map is not None and sample_box_relative_depth is not None:
-                            z_fg = sample_box_relative_depth(depth_map, (det.x1, det.y1, det.x2, det.y2), (int(frame_h), int(frame_w)))
-                            z_p = sample_box_relative_depth(depth_map, (pdet.x1, pdet.y1, pdet.x2, pdet.y2), (int(frame_h), int(frame_w)))
-                            if z_fg is not None and z_p is not None and z_fg < z_p * 0.96:
-                                is_phys_closer = False
-                        if is_phys_closer:
-                            hosts.append(p_idx)
+                        hosts.append(p_idx)
             if hosts:
                 fg_to_host_persons[d_idx] = hosts
 
@@ -492,8 +478,6 @@ class FusionEngine:
         danger_ttc_s: float = 1.8,
         radar_dt_sec: float = 0.0,
         now_ts: Optional[float] = None,
-        depth_map: Optional[np.ndarray] = None,
-        depth_calibrator: Optional[object] = None,
     ) -> List[FusedObject]:
         """
         Thực hiện ghép cặp tối ưu toàn cục 1-1 bằng Mahalanobis + Hungarian Assignment,
@@ -534,14 +518,9 @@ class FusionEngine:
         INF_COST = 1e6
         n_r = len(projected_radar)
         n_d = len(detections)
-        if isinstance(self.associator, MahalanobisAssociator):
-            cost_mat, prob_mat = self.associator.build_cost_matrix(
-                projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST, depth_map=depth_map
-            )
-        else:
-            cost_mat, prob_mat = self.associator.build_cost_matrix(
-                projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST
-            )
+        cost_mat, prob_mat = self.associator.build_cost_matrix(
+            projected_radar, detections, frame_w, frame_h, inf_cost=INF_COST
+        )
 
         matched_radar = set()
         matched_det = set()
@@ -599,25 +578,6 @@ class FusionEngine:
                         "ts": now,
                         "threat": threat,
                     }
-
-        # Hiệu chuẩn hệ số tỉ lệ độ sâu (Radar-Anchored Metric Depth Scale) từ các mục tiêu đã ghép Radar–Camera
-        if (
-            depth_map is not None
-            and depth_calibrator is not None
-            and sample_box_relative_depth is not None
-            and associated_objects
-        ):
-            anchors = []
-            for assoc in associated_objects:
-                if assoc.detection is not None and assoc.radar_target is not None:
-                    d_box = assoc.detection
-                    z_anchor = sample_box_relative_depth(
-                        depth_map, (d_box.x1, d_box.y1, d_box.x2, d_box.y2), (frame_h, frame_w)
-                    )
-                    if z_anchor is not None:
-                        anchors.append((float(assoc.radar_target.distance), z_anchor))
-            if anchors:
-                depth_calibrator.update_from_anchors(anchors, now_ts=now)
 
         # Bước 3: Thêm các mục tiêu Radar CHƯA ghép được (lọc bỏ phản xạ kép trên cùng 1 thân xe)
         for r_idx, (r, px) in enumerate(projected_radar):
@@ -708,46 +668,19 @@ class FusionEngine:
                     angular_vel_deg_s=0.0,
                 ))
             else:
-                depth_est_m = None
-                if (
-                    depth_map is not None
-                    and depth_calibrator is not None
-                    and sample_box_relative_depth is not None
-                ):
-                    z_det = sample_box_relative_depth(
-                        depth_map, (det.x1, det.y1, det.x2, det.y2), (frame_h, frame_w)
-                    )
-                    depth_est_m = depth_calibrator.estimate_distance_m(z_det, now_ts=now)
-
-                if depth_est_m is not None:
-                    is_depth_warn = depth_est_m <= warn_dist_m
-                    fused_list.append(FusedObject(
-                        id=-1,
-                        detection=det,
-                        radar_target=None,
-                        projected_px=None,
-                        is_associated=False,
-                        threat_level="WARN" if is_depth_warn else "SAFE",
-                        threat_color_bgr=(30, 200, 240) if is_depth_warn else (235, 195, 52),
-                        display_label=f"{det.class_name} ~{depth_est_m:.1f} m (Độ sâu)",
-                        sensor_mode="DEPTH_ASSIST",
-                        angular_vel_deg_s=0.0,
-                        depth_distance_m=depth_est_m,
-                    ))
-                else:
-                    label = f"{det.class_name}"
-                    fused_list.append(FusedObject(
-                        id=-1,
-                        detection=det,
-                        radar_target=None,
-                        projected_px=None,
-                        is_associated=False,
-                        threat_level="SAFE",
-                        threat_color_bgr=(60, 200, 60), # Xanh bám khung YOLO liên tục ngay cả khi radar nhiễu
-                        display_label=label,
-                        sensor_mode="CAMERA_ONLY",
-                        angular_vel_deg_s=0.0,
-                    ))
+                label = f"{det.class_name}"
+                fused_list.append(FusedObject(
+                    id=-1,
+                    detection=det,
+                    radar_target=None,
+                    projected_px=None,
+                    is_associated=False,
+                    threat_level="SAFE",
+                    threat_color_bgr=(60, 200, 60), # Xanh bám khung YOLO liên tục ngay cả khi radar nhiễu
+                    display_label=label,
+                    sensor_mode="CAMERA_ONLY",
+                    angular_vel_deg_s=0.0,
+                ))
 
         return fused_list
 

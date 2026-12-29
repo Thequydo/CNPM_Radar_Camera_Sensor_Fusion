@@ -133,7 +133,7 @@ DEFAULT_CONFIG = {
     "offset_y_m": DEFAULT_OFFSET_Y,
     "yaw_offset_deg": 0.0,
 
-    # Nhận diện hình ảnh YOLOv8 / YOLO-World & Độ sâu đơn ảnh (Giai đoạn 3 & Mở rộng)
+    # Nhận diện hình ảnh YOLOv8 / YOLO-World trên GPU (Giai đoạn 3 & Mở rộng)
     "detector_model_path": "models/yolov8m-worldv2.onnx",
     "detector_conf_threshold": 0.5,
     "detector_iou_threshold": 0.45,
@@ -141,8 +141,6 @@ DEFAULT_CONFIG = {
     "show_radar_only_obstacles": True,
     "use_gpu": True,
     "gpu_device_id": 0,
-    "depth_enabled": True,
-    "depth_model_path": "models/depth_anything_v2_small_fp16.onnx",
     "voice_alert_enabled": True,
 
     # Bảo mật và Người dùng (Giai đoạn 7 - chuẩn OWASP PBKDF2)

@@ -10,6 +10,7 @@ sound_worker.py: Chạy trên luồng nền (Daemon Thread), không chặn giao 
 import io
 import math
 import queue
+import re
 import struct
 import sys
 import time
@@ -49,8 +50,59 @@ def build_beep_wav_bytes(freq: int = 1600, duration_ms: int = 150, sample_rate: 
     return buf.getvalue()
 
 
+def format_vietnamese_speech(message: str) -> str:
+    """Chuẩn hóa câu cảnh báo để giọng đọc tiếng Việt phát âm tự nhiên (vd: '0.7 mét' -> '0 phẩy 7 mét')."""
+    txt = str(message or "").strip()
+    if not txt:
+        return ""
+    txt = txt.replace("(Radar)", "").replace(" / ", ", ").replace("/", ", ")
+    # Đổi dấu chấm thập phân giữa hai chữ số thành 'phẩy'
+    txt = re.sub(r"(\d+)\.(\d+)", r"\1 phẩy \2", txt)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    return txt
+
+
+def bind_vietnamese_sapi_voice(speaker) -> str:
+    """
+    Gắn giọng tiếng Việt bản địa (Microsoft An - vi-VN trong Windows Speech_OneCore hoặc SAPI5)
+    cho đối tượng SAPI.SpVoice. Trả về tên giọng đã chọn, hoặc chuỗi rỗng nếu máy không có giọng Việt.
+    """
+    if speaker is None:
+        return ""
+    # 1. Ưu tiên kho giọng Windows OneCore (Windows 10/11 cài sẵn 'Microsoft An - Vietnamese (Vietnam)')
+    try:
+        import win32com.client
+        cat = win32com.client.Dispatch("SAPI.SpObjectTokenCategory")
+        cat.SetId(r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices", False)
+        tokens = cat.EnumerateTokens()
+        for i in range(tokens.Count):
+            tok = tokens.Item(i)
+            tid = str(getattr(tok, "Id", "") or "")
+            desc = str(tok.GetDescription() or "")
+            if "viVN" in tid or "vi-VN" in desc or "Vietnamese" in desc:
+                speaker.Voice = tok
+                return desc or tid
+    except Exception:
+        pass
+
+    # 2. Dự phòng: kiểm tra danh sách SAPI5 chuẩn
+    try:
+        voices = speaker.GetVoices()
+        for i in range(voices.Count):
+            tok = voices.Item(i)
+            tid = str(getattr(tok, "Id", "") or "")
+            desc = str(tok.GetDescription() or "")
+            if "viVN" in tid or "vi-VN" in desc or "Vietnamese" in desc:
+                speaker.Voice = tok
+                return desc or tid
+    except Exception:
+        pass
+
+    return ""
+
+
 class SoundWorker:
-    """Luồng phát âm thanh cảnh báo (WAV + tùy chọn giọng nói chỉ hướng SAPI) độc lập, không chặn giao diện"""
+    """Luồng phát âm thanh cảnh báo (WAV + tùy chọn giọng nói chỉ hướng tiếng Việt SAPI/OneCore) độc lập"""
 
     def __init__(self, is_muted: bool = False, voice_enabled: bool = False):
         self._is_muted = is_muted
@@ -111,9 +163,15 @@ class SoundWorker:
             import win32com.client
             pythoncom.CoInitialize()
             com_inited = True
-            speaker = win32com.client.Dispatch("SAPI.SpVoice")
-            speaker.Rate = 1
-            speaker.Volume = 100
+            sp = win32com.client.Dispatch("SAPI.SpVoice")
+            vi_voice = bind_vietnamese_sapi_voice(sp)
+            if vi_voice:
+                sp.Rate = 1
+                sp.Volume = 100
+                speaker = sp
+            else:
+                # Không dùng giọng tiếng Anh đọc chữ tiếng Việt bị méo; giữ nguyên còi bíp WAV rõ ràng
+                speaker = None
         except Exception:
             speaker = None
 
@@ -128,10 +186,13 @@ class SoundWorker:
                 if self._is_muted or not self._voice_enabled:
                     continue
             if speaker is not None:
-                try:
-                    speaker.Speak(msg, 1)  # SVSFlagsAsync = 1 (không chặn luồng)
-                except Exception:
-                    pass
+                spoken = format_vietnamese_speech(msg)
+                if spoken:
+                    try:
+                        # SVSFlagsAsync (1) | SVSFPurgeBeforeSpeak (2) = 3: ngắt câu cũ nếu có cảnh báo mới hơn
+                        speaker.Speak(spoken, 3)
+                    except Exception:
+                        pass
 
         speaker = None
         if com_inited:

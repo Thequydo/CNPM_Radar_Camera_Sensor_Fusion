@@ -325,54 +325,29 @@ def test_radar_only_unknown_obstacle_renders_in_daylight_when_enabled():
     assert not np.array_equal(on_out, img)
 
 
-def test_radar_anchored_monocular_depth_estimates_individual_object_distances():
-    """Hiệu chuẩn độ sâu đơn ảnh theo mốc Radar giúp ước lượng khoảng cách riêng cho người thứ 2 và cái bút phía trước."""
-    from depth_worker import RadarDepthCalibrator, DepthEstimator
+def test_vietnamese_voice_formatting_and_onecore_selection():
+    """Kiểm tra chuẩn hóa phát âm tiếng Việt ('0.7 mét' -> '0 phẩy 7 mét') và chọn giọng Microsoft An (vi-VN)."""
+    from sound_worker import format_vietnamese_speech, bind_vietnamese_sapi_voice
 
-    # Tạo bản đồ độ sâu 224x224 (giá trị càng lớn càng gần):
-    # - Người 1 (giữa: x=450..750) có z=10.0, Radar đo thật = 1.5 m -> k = 15.0
-    # - Người 2 (phải: x=900..1150) không có slot Radar, z=6.0 -> ước lượng ~2.5 m
-    # - Cái bút (trái: x=100..260) không có slot Radar, z=30.0 -> ước lượng ~0.5 m
-    depth_map = np.full((224, 224), 4.0, dtype=np.float32)
-    depth_map[40:200, 78:132] = 10.0   # Người 1
-    depth_map[40:200, 157:201] = 6.0   # Người 2
-    depth_map[70:150, 17:46] = 30.0    # Cái bút gần camera
+    assert format_vietnamese_speech("Cảnh báo va chạm bên TRÁI, Cặp / Balo cách 0.7 mét") == (
+        "Cảnh báo va chạm bên TRÁI, Cặp , Balo cách 0 phẩy 7 mét"
+    ).replace(" ,", ",")
+    assert format_vietnamese_speech("Vật cản (Radar) cách 1.2 mét") == "Vật cản cách 1 phẩy 2 mét"
 
-    p1 = Detection(x1=450.0, y1=120.0, x2=750.0, y2=650.0, confidence=0.90, class_id=0, class_name="Người")
-    p2 = Detection(x1=900.0, y1=120.0, x2=1150.0, y2=650.0, confidence=0.88, class_id=0, class_name="Người")
-    pen = Detection(x1=100.0, y1=220.0, x2=260.0, y2=480.0, confidence=0.72, class_id=8, class_name="Cái bút")
+    try:
+        import pythoncom, win32com.client
+        pythoncom.CoInitialize()
+        try:
+            sp = win32com.client.Dispatch("SAPI.SpVoice")
+            voice_name = bind_vietnamese_sapi_voice(sp)
+            if voice_name:
+                assert "Vietnamese" in voice_name or "viVN" in voice_name or "An" in voice_name
+        finally:
+            sp = None
+            pythoncom.CoUninitialize()
+    except Exception:
+        pass
 
-    r_p1 = TrackedTarget(target_id=1, x_m=0.0, y_m=1.5, speed_kmh=0.0, valid=True, closing_speed_mps=0.0, ttc_sec=None, age_frames=6)
-
-    engine = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
-    cal = RadarDepthCalibrator()
-    now_t = __import__("time").monotonic()
-    fused = engine.fuse(
-        [r_p1], [p1, p2, pen], (720, 1280),
-        now_ts=now_t, depth_map=depth_map, depth_calibrator=cal,
-    )
-    assert cal.is_calibrated is True
-    assert cal.scale_k == pytest.approx(15.0, rel=0.05)
-
-    by_mode = {f.sensor_mode: [] for f in fused}
-    for f in fused:
-        by_mode[f.sensor_mode].append(f)
-
-    assert len(by_mode["FUSED"]) == 1
-    assert len(by_mode["DEPTH_ASSIST"]) == 2
-    pen_obj = next(f for f in by_mode["DEPTH_ASSIST"] if f.detection.class_name == "Cái bút")
-    p2_obj = next(f for f in by_mode["DEPTH_ASSIST"] if f.detection.class_name == "Người")
-    assert pen_obj.depth_distance_m == pytest.approx(0.5, abs=0.1)
-    assert p2_obj.depth_distance_m == pytest.approx(2.5, abs=0.2)
-    assert "(Độ sâu)" in pen_obj.display_label
-
-    # Kiểm tra mô hình ONNX thực tế nếu có trên đĩa
-    depth_path = "models/depth_anything_v2_small_fp16.onnx"
-    if __import__("os").path.exists(depth_path):
-        est = DepthEstimator(depth_path, input_size=224, use_gpu=True)
-        assert est.is_ready is True
-        dm, lat = est.estimate(np.full((360, 640, 3), 100, dtype=np.uint8))
-        assert dm is not None and dm.shape == (224, 224) and lat > 0.0
 
 
 

@@ -37,8 +37,6 @@
     "show_radar_only_obstacles": true,
     "use_gpu": true,
     "gpu_device_id": 0,
-    "depth_enabled": true,
-    "depth_model_path": "models/depth_anything_v2_small_fp16.onnx",
     "voice_alert_enabled": true,
     "auth_pbkdf2_iterations": 600000,
     "max_failed_logins": 5,

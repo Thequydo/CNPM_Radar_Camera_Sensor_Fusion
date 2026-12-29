@@ -32,7 +32,6 @@ from radar_parser import RadarWorker, RadarTarget, get_available_ports
 from camera_worker import CameraWorker, get_available_cameras
 from simulation_player import SimulationPlayer, SessionRecorder
 from detector_worker import DetectorWorker, Detection
-from depth_worker import DepthWorker, RadarDepthCalibrator
 from fusion_engine import (
     FusionEngine, FusedObject, draw_fused_annotations,
     assess_camera_visibility, apply_fog_simulation
@@ -81,15 +80,9 @@ class MonitoringMixin:
         detect_all = bool(config_manager.get("detect_all_obstacles", True))
         use_gpu = bool(config_manager.get("use_gpu", True))
         gpu_dev_id = int(config_manager.get("gpu_device_id", 0))
-        depth_enabled = bool(config_manager.get("depth_enabled", True))
-        depth_model_path = str(config_manager.get("depth_model_path", "models/depth_anything_v2_small_fp16.onnx"))
         self.detect_all_obstacles = detect_all
         self.show_radar_only_obstacles = bool(config_manager.get("show_radar_only_obstacles", True))
         self.use_gpu = use_gpu
-        self.depth_enabled = depth_enabled
-        self.current_depth_map = None
-        self._depth_latency_ema = 0.0
-        self.depth_calibrator = RadarDepthCalibrator(ema_alpha=0.25, max_age_sec=15.0)
         self._ai_latency_ema = 0.0
         self._last_gpu_badge_t = 0.0
         self.detector_worker = DetectorWorker(
@@ -101,17 +94,6 @@ class MonitoringMixin:
             gpu_device_id=gpu_dev_id,
         )
         self.detector_worker.detections_ready.connect(self._on_detections_ready)
-
-        # Bộ ước lượng độ sâu đơn ảnh Depth Anything V2 Small (chạy GPU ~8Hz, hiệu chuẩn tỉ lệ mét theo Radar)
-        self.depth_worker = DepthWorker(
-            model_path=depth_model_path,
-            input_size=224,
-            use_gpu=use_gpu,
-            gpu_device_id=gpu_dev_id,
-            min_interval_sec=0.12,
-        )
-        self.depth_worker.set_enabled(depth_enabled)
-        self.depth_worker.depth_ready.connect(self._on_depth_map_ready)
         self._refresh_ai_device_badge()
 
         # Bộ máy Sensor Fusion kết hợp Radar & Camera
@@ -130,9 +112,6 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
-        self.current_depth_map = None
-        if hasattr(self, "depth_calibrator"):
-            self.depth_calibrator.reset()
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         self._reset_peak_incident_snapshot()
@@ -486,9 +465,6 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
-        self.current_depth_map = None
-        if hasattr(self, "depth_calibrator"):
-            self.depth_calibrator.reset()
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         self._reset_live_incident_state()
@@ -552,8 +528,6 @@ class MonitoringMixin:
 
             self.camera_worker.start()
             self.detector_worker.start()
-            if hasattr(self, "depth_worker") and self.depth_worker.is_ready:
-                self.depth_worker.start()
             self.radar_worker.start()
 
         self.btn_start.setEnabled(False)
@@ -711,9 +685,6 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
-        self.current_depth_map = None
-        if hasattr(self, "depth_calibrator"):
-            self.depth_calibrator.reset()
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         if hasattr(self, "radar_canvas"):
@@ -754,13 +725,8 @@ class MonitoringMixin:
             self.camera_worker.stop()
         if hasattr(self, 'detector_worker') and self.detector_worker.isRunning():
             self.detector_worker.stop()
-        if hasattr(self, 'depth_worker') and self.depth_worker.isRunning():
-            self.depth_worker.stop()
         if hasattr(self, 'radar_worker') and self.radar_worker.isRunning():
             self.radar_worker.stop()
-        self.current_depth_map = None
-        if hasattr(self, "depth_calibrator"):
-            self.depth_calibrator.reset()
 
         if hasattr(self, "combo_sim_scenario"):
             self.combo_sim_scenario.setEnabled(True)
@@ -773,9 +739,6 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
-        self.current_depth_map = None
-        if hasattr(self, "depth_calibrator"):
-            self.depth_calibrator.reset()
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         self.current_detections = []
@@ -1232,13 +1195,6 @@ class MonitoringMixin:
             return "bên PHẢI"
         return "phía TRƯỚC"
 
-    def _on_depth_map_ready(self, depth_map: np.ndarray, latency_ms: float):
-        """Nhận bản đồ độ sâu tương đối mới nhất từ DepthWorker (GPU ~8Hz)."""
-        self.current_depth_map = depth_map
-        if latency_ms > 0.0:
-            prev = float(getattr(self, "_depth_latency_ema", 0.0))
-            self._depth_latency_ema = latency_ms if prev <= 0.0 else (0.25 * latency_ms + 0.75 * prev)
-
     def _evaluate_collision_risk(self):
         """Đánh giá trạng thái an toàn qua AlertStateMachine, cảnh báo chỉ hướng và gom sự cố IncidentAggregator"""
         mono_now = time.monotonic()
@@ -1613,8 +1569,6 @@ class MonitoringMixin:
         ):
             frame = apply_fog_simulation(frame)
         self.current_frame = frame
-        if hasattr(self, 'depth_worker') and self.depth_worker.isRunning() and getattr(self, 'depth_enabled', True):
-            self.depth_worker.push_frame(frame)
         if hasattr(self, 'detector_worker') and self.detector_worker.isRunning():
             self.detector_worker.push_frame(frame)
             # Chỉ nội suy Optical Flow khi chạy CPU chậm (> 95ms chưa có kết quả YOLO mới),
@@ -1769,7 +1723,6 @@ class MonitoringMixin:
         radar_dt = (mono_now - last_rx) if last_rx > 0.0 else 0.0
 
         radar_for_fusion = getattr(self, "_raw_smoothed_targets", None) or self.smoothed_targets or self.current_targets
-        use_depth_now = bool(getattr(self, "depth_enabled", True)) and not self._calibrated_replay
         fused_objects = self.fusion_engine.fuse(
             radar_targets=radar_for_fusion,
             detections=detections,
@@ -1780,8 +1733,6 @@ class MonitoringMixin:
             danger_ttc_s=self.danger_ttc,
             radar_dt_sec=radar_dt,
             now_ts=mono_now,
-            depth_map=self.current_depth_map if use_depth_now else None,
-            depth_calibrator=self.depth_calibrator if use_depth_now else None,
         )
         self.current_fused_objects = fused_objects
 
@@ -1868,27 +1819,18 @@ class MonitoringMixin:
         provider = getattr(self.detector_worker.detector, "active_provider", "CPUExecutionProvider")
         dot_color = "#2ECC71" if is_gpu else "#F59E0B"
         lat_txt = f" · {latency_ms:.1f}ms" if latency_ms > 0.0 else ""
-        depth_ready = bool(getattr(self, "depth_enabled", False) and hasattr(self, "depth_worker") and self.depth_worker.is_ready)
-        depth_tag = " + Depth" if depth_ready else ""
-        self.gpu_status_label.setText(f"<font color='{dot_color}'>●</font> {model_lbl}{depth_tag}: {dev_lbl}{lat_txt}")
+        self.gpu_status_label.setText(f"<font color='{dot_color}'>●</font> {model_lbl}: {dev_lbl}{lat_txt}")
         self.gpu_status_label.setToolTip(
             f"Mô hình nhận diện: {model_lbl}\n"
-            f"Ước lượng độ sâu Depth Anything V2: {'Bật' if depth_ready else 'Tắt'}\n"
             f"Bộ thực thi ONNX Runtime: {provider}\n"
             f"Thiết bị: {dev_lbl}" + (f"\nĐộ trễ suy luận trung bình: {latency_ms:.1f} ms" if latency_ms > 0.0 else "")
         )
         if hasattr(self, "lbl_perf_diag") and latency_ms > 0.0:
-            depth_lat = float(getattr(self, "_depth_latency_ema", 0.0))
-            depth_line = (
-                f"• Ước lượng độ sâu: Depth Anything V2 Small FP16 (<b>{depth_lat:.1f} ms</b>, hiệu chuẩn tỉ lệ theo Radar)<br>"
-                if depth_ready and depth_lat > 0.0 else ""
-            )
             self.lbl_perf_diag.setText(
                 f"• Mô hình nhận diện hình ảnh: <b>{model_lbl}</b> (<b>{dev_lbl}</b> / {provider})<br>"
                 f"• Thời gian xử lý nhận diện thực tế: <b>{latency_ms:.1f} ms/khung hình</b><br>"
-                f"{depth_line}"
                 "• Thuật toán theo vết: DetectionTracker (Kalman Filter + Hungarian Algorithm)<br>"
-                "• Ghép cặp Radar–Camera: Chiếu phối cảnh lỗ kim + Mahalanobis + Hungarian 1-1 + Độ sâu & Vật cản Radar"
+                "• Ghép cặp Radar–Camera: Chiếu phối cảnh lỗ kim + Mahalanobis + Hungarian 1-1 + Vật cản Radar"
             )
 
     def _on_detections_ready(self, detections, frame, latency_ms):

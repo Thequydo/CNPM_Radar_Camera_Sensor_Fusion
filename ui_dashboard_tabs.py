@@ -925,8 +925,8 @@ class DashboardTabsMixin:
         gl_th.addWidget(self.spin_cfg_danger_ttc, 1, 3)
         a_layout.addWidget(grp_th)
 
-        # Nhóm cấu hình phạm vi nhận diện vật cản toàn diện & Độ sâu & Giọng nói
-        grp_obs = QGroupBox("Mô hình AI Open-Vocabulary, Ước lượng Độ sâu & Cảnh báo thông minh")
+        # Nhóm cấu hình mô hình nhận diện AI & Cảnh báo giọng nói
+        grp_obs = QGroupBox("Mô hình nhận diện AI (GPU) & Cảnh báo thông minh")
         obs_layout = QVBoxLayout(grp_obs)
         obs_layout.setContentsMargins(12, 16, 12, 12)
         obs_layout.setSpacing(8)
@@ -960,20 +960,14 @@ class DashboardTabsMixin:
         self.check_cfg_radar_only_obs.setChecked(bool(cfg_obs.get("show_radar_only_obstacles", True)))
         obs_layout.addWidget(self.check_cfg_radar_only_obs)
 
-        self.check_cfg_depth = QCheckBox(
-            "Ước lượng độ sâu Camera (Depth Anything V2) hiệu chuẩn theo Radar — đo khoảng cách riêng từng vật thể"
-        )
-        self.check_cfg_depth.setChecked(bool(cfg_obs.get("depth_enabled", True)))
-        obs_layout.addWidget(self.check_cfg_depth)
-
         self.check_cfg_voice = QCheckBox(
-            "Phát giọng nói cảnh báo chỉ hướng (bên Trái / phía Trước / bên Phải) khi có nguy cơ va chạm"
+            "Phát giọng nói tiếng Việt cảnh báo chỉ hướng (bên Trái / phía Trước / bên Phải) khi có nguy cơ va chạm"
         )
         self.check_cfg_voice.setChecked(bool(cfg_obs.get("voice_alert_enabled", True)))
         obs_layout.addWidget(self.check_cfg_voice)
 
         self.check_cfg_use_gpu = QCheckBox(
-            "Tăng tốc suy luận AI & Độ sâu bằng GPU rời (DirectML / CUDA — tận dụng tối đa RTX 4060)"
+            "Tăng tốc suy luận AI bằng GPU rời (DirectML / CUDA — tận dụng tối đa RTX 4060)"
         )
         self.check_cfg_use_gpu.setChecked(bool(cfg_obs.get("use_gpu", True)))
         obs_layout.addWidget(self.check_cfg_use_gpu)

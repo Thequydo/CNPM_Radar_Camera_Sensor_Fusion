@@ -421,10 +421,12 @@ def test_live_radar_filter_hides_unverified_ghost_targets():
     kept_after = ui_monitoring.MonitoringMixin._filter_live_radar_targets_by_camera(dummy, [t1, t2], now_mono=11.0)
     assert kept_after == []
 
-    # When camera DOES detect a person/vehicle (even if radar angle is slightly offset), radar targets show
+    # Strict Camera-first: even when camera sees a Person elsewhere, unverified radar noise (id=2) stays HIDDEN,
+    # while verified target (id=1) passes!
     dummy.current_detections = [SimpleNamespace(class_name="Người")]
+    dummy._verified_radar_ids = {1: 11.1}
     kept_with_person = ui_monitoring.MonitoringMixin._filter_live_radar_targets_by_camera(dummy, [t1, t2], now_mono=11.2)
-    assert [t.target_id for t in kept_with_person] == [1, 2]
+    assert [t.target_id for t in kept_with_person] == [1]
 
     # When camera is FOG_BLUR or LOW_LIGHT, Radar fallback shows all valid targets
     dummy.current_detections = []

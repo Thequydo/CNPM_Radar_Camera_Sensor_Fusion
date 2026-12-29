@@ -81,7 +81,7 @@ class MonitoringMixin:
         use_gpu = bool(config_manager.get("use_gpu", True))
         gpu_dev_id = int(config_manager.get("gpu_device_id", 0))
         self.detect_all_obstacles = detect_all
-        self.show_radar_only_obstacles = bool(config_manager.get("show_radar_only_obstacles", True))
+        self.show_radar_only_obstacles = bool(config_manager.get("show_radar_only_obstacles", False))
         self.use_gpu = use_gpu
         self._ai_latency_ema = 0.0
         self._last_gpu_badge_t = 0.0
@@ -872,11 +872,13 @@ class MonitoringMixin:
 
     def _filter_live_radar_targets_by_camera(self, targets, now_mono: float):
         """
-        Lọc mục tiêu Radar ở chế độ thực tế:
-        - Giữ toàn bộ mục tiêu đã khớp với đối tượng YOLO trên Camera (80 lớp COCO).
-        - Khi bật chế độ vật cản Radar độc lập (show_radar_only_obstacles): vẫn giữ các vật cản lạ
-          (cột điện, thân cây, rào chắn, đồ vật ngoài tập COCO) đã được bám vết chắc chắn (age >= 5)
-          khi đang di chuyển, đã hiệu chuẩn nền, hoặc nằm gần ngay trước hành lang radar (<= 2.2m, |x| <= 1.2m).
+        Cơ chế Camera-first Sensor Fusion ở chế độ giám sát trực tiếp:
+        - Lấy Camera làm gốc xác định vật thể: CHỈ hiển thị trên bản đồ Radar 2D, giao diện chính và
+          kích hoạt cảnh báo đối với các mục tiêu Radar đã ghép khớp trực tiếp với khung YOLO (`tid in verified`).
+        - Nhiễu phản xạ nền (móc áo, tường) hoặc người ngoài khung hình không ghép được với Camera sẽ bị ẩn
+          (vẫn giữ nguyên dữ liệu thô ở bảng gỡ lỗi Admin / ghi phiên CSV).
+        - Chỉ khi người dùng chủ động bật `show_radar_only_obstacles` (mặc định Tắt) hoặc Camera bị mù/sương mù
+          (`FOG_BLUR` / `LOW_LIGHT`) mới cho phép hiển thị mục tiêu Radar độc lập.
         """
         is_sim = bool(hasattr(self, "check_sim") and self.check_sim.isChecked())
         if is_sim or self._calibrated_replay or getattr(self, "current_frame", None) is None:
@@ -887,11 +889,10 @@ class MonitoringMixin:
         if getattr(self, "current_detections", None):
             self._last_cam_det_t = now_mono
         verified = getattr(self, "_verified_radar_ids", {})
-        stale_v = [tid for tid, ts in verified.items() if (now_mono - ts) > 0.8]
+        stale_v = [tid for tid, ts in verified.items() if (now_mono - ts) > 0.65]
         for tid in stale_v:
             del verified[tid]
-        has_recent_cam_object = (now_mono - float(getattr(self, "_last_cam_det_t", 0.0))) <= 0.8
-        allow_radar_only = bool(getattr(self, "show_radar_only_obstacles", config_manager.get("show_radar_only_obstacles", True)))
+        allow_radar_only = bool(getattr(self, "show_radar_only_obstacles", config_manager.get("show_radar_only_obstacles", False)))
         bg_fn = getattr(self, "_get_bg_points_count", None)
         has_bg_calib = bool(bg_fn() > 0) if callable(bg_fn) else False
 
@@ -900,7 +901,7 @@ class MonitoringMixin:
             if not getattr(t, "valid", False):
                 continue
             tid = int(t.target_id)
-            if tid in verified or has_recent_cam_object:
+            if tid in verified:
                 kept.append(t)
                 continue
             if allow_radar_only:
@@ -1746,22 +1747,29 @@ class MonitoringMixin:
                 self._verified_radar_ids[int(fo.id)] = mono_now
 
         is_sim = bool(hasattr(self, "check_sim") and self.check_sim.isChecked())
-        allow_radar_only = bool(getattr(self, "show_radar_only_obstacles", config_manager.get("show_radar_only_obstacles", True)))
+        allow_radar_only = bool(getattr(self, "show_radar_only_obstacles", config_manager.get("show_radar_only_obstacles", False)))
         kept_radar_ids = None
         if not is_sim and not self._calibrated_replay and vis_state not in ("FOG_BLUR", "LOW_LIGHT"):
             filtered_for_canvas = self._filter_live_radar_targets_by_camera(radar_for_fusion, mono_now)
             kept_radar_ids = {int(t.target_id) for t in filtered_for_canvas if getattr(t, "valid", False)}
             prev_ids = {int(t.target_id) for t in getattr(self, "smoothed_targets", []) if getattr(t, "valid", False)}
+            self.current_targets = filtered_for_canvas
             self.smoothed_targets = filtered_for_canvas
-            # Chỉ vẽ lại RadarCanvas từ luồng Camera khi danh sách ID thay đổi (bình thường đã vẽ ở nhịp 10Hz của Radar)
-            if hasattr(self, "radar_canvas") and kept_radar_ids != prev_ids:
-                self.radar_canvas.update_targets(filtered_for_canvas)
+            # Đồng bộ tức thì bản đồ Radar 2D, thẻ KPI và cảnh báo khi tập đối tượng Camera-first thay đổi
+            if kept_radar_ids != prev_ids:
+                if hasattr(self, "radar_canvas"):
+                    self.radar_canvas.update_targets(filtered_for_canvas)
+                self._evaluate_collision_risk()
+                if not filtered_for_canvas:
+                    self._update_telemetry_default()
 
-        # Đồng bộ hóa các đối tượng RADAR_ONLY hiển thị trên Camera với danh sách đã lọc trên Radar 2D
+        # Cơ chế Camera-first: ẩn hoàn toàn các mục tiêu RADAR_ONLY không ghép được với Camera khi không bật chế độ mở rộng
         draw_objects = []
         for fo in fused_objects:
-            if getattr(fo, "sensor_mode", "") == "RADAR_ONLY" and kept_radar_ids is not None:
-                if int(fo.id) not in kept_radar_ids:
+            if getattr(fo, "sensor_mode", "") == "RADAR_ONLY":
+                if not is_sim and not self._calibrated_replay and not camera_degraded and not allow_radar_only:
+                    continue
+                if kept_radar_ids is not None and int(fo.id) not in kept_radar_ids:
                     continue
             draw_objects.append(fo)
 

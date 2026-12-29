@@ -138,7 +138,7 @@ DEFAULT_CONFIG = {
     "detector_conf_threshold": 0.5,
     "detector_iou_threshold": 0.45,
     "detect_all_obstacles": True,
-    "show_radar_only_obstacles": True,
+    "show_radar_only_obstacles": False,
     "use_gpu": True,
     "gpu_device_id": 0,
     "voice_alert_enabled": True,

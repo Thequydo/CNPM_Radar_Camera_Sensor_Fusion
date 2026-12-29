@@ -320,8 +320,8 @@ class MahalanobisAssociator(IAssociator):
         fx = (frame_w / 2.0) / math.tan(half_fov_rad)
         tan_sigma_theta = math.tan(math.radians(3.5))  # ~3.5 độ sai số góc HLK-LD2450
 
-        # Nhận diện các vật cản cầm tay / tiền cảnh (vd: Cặp/Balo, Cái bút, Túi xách, Laptop...)
-        # đang được giơ phía trước một khung Người ở cự ly gần.
+        # Nhận diện các vật cản cầm tay / tiền cảnh (vd: Cặp/Balo, Cái bút, Sách, Điện thoại...)
+        # đang được giơ phía trước một khung Người ở cự ly gần (hỗ trợ cả vật mảnh như cái bút).
         core_traffic_ids = {0, 1, 2, 3, 5, 7}
         person_indices = [i for i, d in enumerate(detections) if getattr(d, "class_id", -1) == 0]
         fg_to_host_persons: Dict[int, List[int]] = {}
@@ -329,7 +329,7 @@ class MahalanobisAssociator(IAssociator):
             if getattr(det, "class_id", -1) in core_traffic_ids:
                 continue
             d_area = max(1.0, det.width * det.height)
-            if det.width < 22.0 or det.height < 22.0:
+            if max(det.width, det.height) < 24.0 or min(det.width, det.height) < 10.0:
                 continue
             hosts: List[int] = []
             for p_idx in person_indices:
@@ -341,7 +341,7 @@ class MahalanobisAssociator(IAssociator):
                 iy2 = min(det.y2, pdet.y2)
                 if ix2 > ix1 and iy2 > iy1:
                     inter = (ix2 - ix1) * (iy2 - iy1)
-                    if (inter / d_area) >= 0.45 and d_area <= 0.80 * p_area:
+                    if (inter / d_area) >= 0.25 and d_area <= 0.85 * p_area:
                         hosts.append(p_idx)
             if hosts:
                 fg_to_host_persons[d_idx] = hosts

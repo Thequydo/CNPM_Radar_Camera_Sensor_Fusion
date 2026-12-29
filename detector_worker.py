@@ -139,7 +139,7 @@ _EXCLUSIVE_CLASS_GROUPS = (
 _SMALL_HANDHELD_NAMES = frozenset({"Cái bút", "Cọc tiêu", "Chai / Bình", "Cốc / Ly", "Điện thoại"})
 _NOISY_BACKGROUND_NAMES = frozenset({
     "Thùng hộp", "Ghế", "Ghế sofa", "Ghế công viên", "Bàn", "Giường",
-    "Chậu cây", "Cây cảnh", "Laptop", "Màn hình / TV", "Sách", "Cột / Trụ",
+    "Chậu cây", "Cây cảnh", "Laptop", "Màn hình / TV", "Cột / Trụ",
 })
 
 

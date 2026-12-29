@@ -63,7 +63,7 @@ class AuditSettingsMixin:
         self.offset_y = float(cfg.get("offset_y_m", DEFAULT_OFFSET_Y))
         self.yaw_offset_deg = float(cfg.get("yaw_offset_deg", 0.0))
         self.detect_all_obstacles = bool(cfg.get("detect_all_obstacles", True))
-        self.show_radar_only_obstacles = bool(cfg.get("show_radar_only_obstacles", True))
+        self.show_radar_only_obstacles = bool(cfg.get("show_radar_only_obstacles", False))
         self.use_gpu = bool(cfg.get("use_gpu", True))
         self.voice_alert_enabled = bool(cfg.get("voice_alert_enabled", True))
 
@@ -459,7 +459,7 @@ class AuditSettingsMixin:
             if hasattr(self, "check_cfg_all_obstacles"):
                 self.check_cfg_all_obstacles.setChecked(bool(cfg.get("detect_all_obstacles", True)))
             if hasattr(self, "check_cfg_radar_only_obs"):
-                self.check_cfg_radar_only_obs.setChecked(bool(cfg.get("show_radar_only_obstacles", True)))
+                self.check_cfg_radar_only_obs.setChecked(bool(cfg.get("show_radar_only_obstacles", False)))
             if hasattr(self, "check_cfg_voice"):
                 self.check_cfg_voice.setChecked(bool(cfg.get("voice_alert_enabled", True)))
             if hasattr(self, "check_cfg_use_gpu"):
@@ -483,7 +483,7 @@ class AuditSettingsMixin:
         """Lưu toàn diện cấu hình ngưỡng, quang học và cảm biến xuống config.json"""
         is_dbg = self.check_cfg_debug_radar.isChecked()
         detect_all = self.check_cfg_all_obstacles.isChecked() if hasattr(self, "check_cfg_all_obstacles") else bool(config_manager.get("detect_all_obstacles", True))
-        show_radar_obs = self.check_cfg_radar_only_obs.isChecked() if hasattr(self, "check_cfg_radar_only_obs") else bool(config_manager.get("show_radar_only_obstacles", True))
+        show_radar_obs = self.check_cfg_radar_only_obs.isChecked() if hasattr(self, "check_cfg_radar_only_obs") else bool(config_manager.get("show_radar_only_obstacles", False))
         use_gpu = self.check_cfg_use_gpu.isChecked() if hasattr(self, "check_cfg_use_gpu") else bool(config_manager.get("use_gpu", True))
         voice_on = self.check_cfg_voice.isChecked() if hasattr(self, "check_cfg_voice") else bool(config_manager.get("voice_alert_enabled", True))
         model_path = (

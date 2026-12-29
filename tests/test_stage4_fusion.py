@@ -349,6 +349,48 @@ def test_vietnamese_voice_formatting_and_onecore_selection():
         pass
 
 
+def test_camera_first_demo_scenario_person_book_and_ghost_rejection():
+    """
+    Kiểm chứng trọn bộ kịch bản Camera-first:
+    1) Đứng trước camera -> Người 2.0 m
+    2) Đưa sách ra phía trước -> Sách 1.0 m (ưu tiên tiền cảnh)
+    3) Đưa sách sát camera -> Sách 0.4 m
+    4) Cất sách đi -> Người 2.0 m
+    5) Radar bắt mục tiêu nhiễu / ngoài khung hình không khớp Camera -> không vẽ khung nét đứt khi show_radar_only_obstacles=False.
+    """
+    engine = FusionEngine(hfov_deg=65.0, invert_radar_x=False)
+    frame_shape = (720, 1280)
+    person_det = Detection(x1=460.0, y1=100.0, x2=820.0, y2=690.0, confidence=0.92, class_id=0, class_name="Người")
+    book_det = Detection(x1=550.0, y1=260.0, x2=730.0, y2=480.0, confidence=0.72, class_id=28, class_name="Sách")
+
+    # Bước 1: Đứng 2.0 m
+    r1 = TrackedTarget(target_id=1, x_m=0.0, y_m=2.0, speed_kmh=0.0, valid=True, closing_speed_mps=0.0, ttc_sec=None, age_frames=6)
+    f1 = [f for f in engine.fuse([r1], [person_det], frame_shape) if f.is_associated]
+    assert len(f1) == 1 and f1[0].detection.class_name == "Người" and "2.0 m" in f1[0].display_label
+
+    # Bước 2: Đưa sách ra phía trước 1.0 m
+    r2 = TrackedTarget(target_id=1, x_m=0.0, y_m=1.0, speed_kmh=-1.5, valid=True, closing_speed_mps=0.4, ttc_sec=2.5, age_frames=8)
+    f2 = [f for f in engine.fuse([r2], [person_det, book_det], frame_shape) if f.is_associated]
+    assert len(f2) == 1 and f2[0].detection.class_name == "Sách" and "1.0 m" in f2[0].display_label
+
+    # Bước 3: Đưa sách sát camera 0.4 m
+    r3 = TrackedTarget(target_id=1, x_m=0.0, y_m=0.4, speed_kmh=-1.8, valid=True, closing_speed_mps=0.5, ttc_sec=0.8, age_frames=10)
+    f3 = [f for f in engine.fuse([r3], [person_det, book_det], frame_shape) if f.is_associated]
+    assert len(f3) == 1 and f3[0].detection.class_name == "Sách" and "0.4 m" in f3[0].display_label
+
+    # Bước 4: Cất sách đi -> quay lại Người 2.0 m
+    f4 = [f for f in engine.fuse([r1], [person_det], frame_shape) if f.is_associated]
+    assert len(f4) == 1 and f4[0].detection.class_name == "Người" and "2.0 m" in f4[0].display_label
+
+    # Bước 5: Nhiễu móc áo / người ngoài khung hình (không có khung Camera khớp) -> không vẽ khung nét đứt
+    img = np.zeros((360, 640, 3), dtype=np.uint8)
+    r_ghost = TrackedTarget(target_id=5, x_m=-0.3, y_m=0.6, speed_kmh=0.0, valid=True, closing_speed_mps=0.0, ttc_sec=None, age_frames=8)
+    f5 = engine.fuse([r_ghost], [], (360, 640))
+    rendered = draw_fused_annotations(img, f5, camera_degraded=False, show_radar_only_obstacles=False)
+    assert np.array_equal(rendered, img)
+
+
+
 
 
 

@@ -955,9 +955,9 @@ class DashboardTabsMixin:
         obs_layout.addWidget(self.check_cfg_all_obstacles)
 
         self.check_cfg_radar_only_obs = QCheckBox(
-            "Hiển thị vật cản lạ chưa có trong AI bằng Radar độc lập (khung nét đứt Vật cản Radar)"
+            "Hiển thị vật cản Radar độc lập khi Camera không thấy (tắt để chạy chế độ Camera-first chống nhiễu)"
         )
-        self.check_cfg_radar_only_obs.setChecked(bool(cfg_obs.get("show_radar_only_obstacles", True)))
+        self.check_cfg_radar_only_obs.setChecked(bool(cfg_obs.get("show_radar_only_obstacles", False)))
         obs_layout.addWidget(self.check_cfg_radar_only_obs)
 
         self.check_cfg_voice = QCheckBox(

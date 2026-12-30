@@ -226,8 +226,6 @@ class AuditSettingsMixin:
 
         if self.audit_table.rowCount() > 100:
             self.audit_table.removeRow(100)
-        if hasattr(self, "incident_stats_widget"):
-            self.incident_stats_widget.update_from_records(self.audit_records)
 
     def _reset_audit_filters(self):
         if hasattr(self, "combo_user_filter"):
@@ -290,8 +288,6 @@ class AuditSettingsMixin:
         records = list(records or [])
         self.audit_table.setRowCount(len(records))
         self.audit_records = records
-        if hasattr(self, "incident_stats_widget"):
-            self.incident_stats_widget.update_from_records(records)
         if not records and hasattr(self, "lbl_preview_img"):
             self.lbl_preview_img.clear()
             self.lbl_preview_img.setText("Không có sự cố phù hợp bộ lọc.")

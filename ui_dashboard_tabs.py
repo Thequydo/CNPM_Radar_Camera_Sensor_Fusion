@@ -46,7 +46,7 @@ from ui_helpers import (
     show_confirm_dialog, show_info_dialog, apply_dark_titlebar, ensure_window_resizable,
     create_system_logo_icon, format_short_datetime, create_radar_vector_icon,
     create_user_icon, create_lock_icon, create_eye_icon, ensure_checkmark_icon,
-    LoginBackgroundWidget, TargetDetailDialog, IncidentStatsWidget
+    LoginBackgroundWidget, TargetDetailDialog
 )
 
 class DashboardTabsMixin:
@@ -487,10 +487,6 @@ class DashboardTabsMixin:
         filter_bar.addWidget(btn_export)
 
         layout.addLayout(filter_bar)
-
-        # Biểu đồ thống kê nhanh sự cố theo loại đối tượng & khung giờ cao điểm
-        self.incident_stats_widget = IncidentStatsWidget()
-        layout.addWidget(self.incident_stats_widget)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 

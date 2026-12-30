@@ -159,7 +159,7 @@ class MonitoringMixin:
         # điểm phía sau và ngoài góc, kể cả khi bảng chẩn đoán đang ẩn.
         if not getattr(self, "_live_stopped", False):
             near = any(e["status"] == "dưới min_range" and (t := e["target"]).valid
-                       and t.y_m > 0 and 0 < t.distance_m < config_manager.get("min_range_m", .5)
+                       and t.y_m > 0 and 0 < t.distance_m < config_manager.get("min_range_m", .2)
                        and abs(t.angle_deg) <= config_manager.get("max_angle_deg", 60.)
                        for e in raw_status_list)
             now = time.monotonic()
@@ -1370,13 +1370,11 @@ class MonitoringMixin:
                 self.flash_timer.stop()
                 self._reset_camera_border()
 
-        # Phát âm thanh (WAV + tùy chọn giọng nói chỉ hướng) trên luồng riêng
+        # Phát âm thanh (WAV + tùy chọn giọng nói) trên luồng riêng
         if hasattr(self, "sound_worker"):
             self.sound_worker.set_severity(alert_state)
             if alert_state == AlertSeverity.DANGER and primary_target is not None:
-                self.sound_worker.announce_directional_alert(
-                    f"Cảnh báo, có vật cản {dir_txt}, cách {primary_target.distance_m:.1f} mét"
-                )
+                self.sound_worker.announce_directional_alert("Phát hiện vật cản")
 
         # Cập nhật gom sự cố (gắn chính xác loại đối tượng đã ghép cặp hoặc 'Vật cản (Radar)' nếu là vật thể lạ)
         detected_obj_type = "Vật cản (Radar)"
@@ -1862,10 +1860,33 @@ class MonitoringMixin:
             if o.is_associated:
                 verified[int(o.id)] = now
         self._verified_radar_ids = verified
-        # Camera-first áp dụng cả khi ba lô che ống kính làm ảnh chuyển sang LOW_LIGHT.
+        # Hiển thị dấu chấm Radar 2D khi:
+        # 1) Đã ghép khớp với khung Camera (o.is_associated), HOẶC
+        # 2) Người dùng bật chế độ hiển thị vật cản Radar độc lập, HOẶC
+        # 3) Vật ở sát trực diện đang di chuyển (<= 1.2m, |x| <= 0.7m, vd giơ cặp/balo trước radar)
+        #    hoặc cặp che tối ống kính (degraded & <= 1.5m), vẫn ẩn nhiễu tĩnh như móc áo ở nền.
         independent = getattr(self, "show_radar_only_obstacles", False)
-        candidates = [o.radar_target for o in objects if o.radar_target is not None
-                      and (o.is_associated or independent)]
+        candidates = []
+        close_front_radar_ids = set()
+        for o in objects:
+            rt = o.radar_target
+            if rt is None:
+                continue
+            if o.is_associated or independent:
+                candidates.append(rt)
+                continue
+            dist = float(getattr(rt, "distance_m", 99.0))
+            lat_x = abs(float(getattr(rt, "x_m", 99.0)))
+            closing = abs(float(getattr(rt, "closing_speed_mps", 0.0) or 0.0))
+            spd = abs(float(getattr(rt, "speed_kmh", 0.0) or 0.0))
+            is_close_moving = (dist <= 1.2 and lat_x <= 0.7 and (closing >= 0.15 or spd >= 0.6))
+            is_covered_close = (degraded and dist <= 1.5 and lat_x <= 1.0)
+            if is_close_moving or is_covered_close:
+                candidates.append(rt)
+                close_front_radar_ids.add(int(rt.target_id))
+        if close_front_radar_ids:
+            for tid in close_front_radar_ids:
+                self._verified_radar_ids[tid] = now
         targets = self._filter_live_radar_targets_by_camera(candidates, now)
         ids = {t.target_id for t in targets}
         visible = [o for o in objects if o.radar_target is None or o.id in ids]

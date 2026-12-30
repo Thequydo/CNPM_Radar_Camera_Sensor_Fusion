@@ -397,7 +397,7 @@ class MahalanobisAssociator(IAssociator):
                     (detections[fi].x1 - 30.0) <= px <= (detections[fi].x2 + 30.0)
                     for fi in overlap_fg_to_hosts
                 )
-                if has_ov_fg_on_beam and d_now <= 1.1 and closing_now >= 0.30:
+                if has_ov_fg_on_beam and (d_now <= 0.85 or (d_now <= 1.1 and closing_now >= 0.30)):
                     fg_mode = "ALLOW_FG"
 
             allowed_fg_indices = set()

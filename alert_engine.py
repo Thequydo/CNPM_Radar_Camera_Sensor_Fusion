@@ -118,7 +118,7 @@ class AlertStateMachine:
         self.near_hold_range_m = float(self.cfg.get("near_hold_range_m", 1.2))
         self.near_hold_sec = float(self.cfg.get("near_hold_sec", 2.0))
         self.confirm_frames = int(self.cfg.get("confirm_frames", 3))
-        self.min_range_m = float(self.cfg.get("min_range_m", 0.5))
+        self.min_range_m = float(self.cfg.get("min_range_m", 0.2))
         self.debug_alert_latency = bool(self.cfg.get("debug_alert_latency", False))
 
     def evaluate_target(self, target) -> str:

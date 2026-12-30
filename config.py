@@ -29,7 +29,7 @@ os.makedirs(LOGS_DIR, exist_ok=True)
 
 # Các hằng số mặc định ban đầu
 RADAR_DEFAULT_BAUDRATE = 256000
-RADAR_MIN_RANGE_M = 0.5
+RADAR_MIN_RANGE_M = 0.2
 RADAR_MAX_RANGE_M = 6.0
 RADAR_FOV_DEG = 120
 
@@ -260,7 +260,7 @@ class ConfigManager:
         global RADAR_MIN_RANGE_M, RADAR_MAX_RANGE_M
         global WARN_DISTANCE_M, WARN_TTC_SEC, DANGER_DISTANCE_M, DANGER_TTC_SEC
         global DEFAULT_OFFSET_X, DEFAULT_OFFSET_Y
-        RADAR_MIN_RANGE_M = float(self.data.get("min_range_m", 0.5))
+        RADAR_MIN_RANGE_M = float(self.data.get("min_range_m", 0.2))
         RADAR_MAX_RANGE_M = float(self.data.get("max_range_m", 6.0))
         WARN_DISTANCE_M = float(self.data.get("warn_distance_m", 3.5))
         WARN_TTC_SEC = float(self.data.get("warn_ttc_sec", 3.0))

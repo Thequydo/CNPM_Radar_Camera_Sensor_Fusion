@@ -177,7 +177,7 @@ def test_person_still_visible_when_radar_stops(monitor):
 
 def test_near_returns_no_fake_metres(monitor):
     for i in range(2):
-        monitor._on_raw_status_ready([{"target": radar(.3), "status": "dưới min_range"}])
+        monitor._on_raw_status_ready([{"target": radar(.15), "status": "dưới min_range"}])
         monitor.frame([], [])
     assert not monitor.canvas_distances
     assert "dưới ngưỡng" in monitor._measurement_notice
@@ -189,14 +189,18 @@ def test_near_returns_no_fake_metres(monitor):
 
 
 @pytest.mark.parametrize("state", ["LOW_LIGHT", "FOG_BLUR"])
-def test_camera_first_when_lens_is_covered(monitor, state):
+def test_close_front_bag_covering_lens_shows_radar_dot(monitor, state):
     monitor._cam_vis_state = (state, 5., 10.)
-    monitor.frame([radar(.6)], [])
-    assert not monitor.canvas_distances
-    assert "tầm nhìn" in monitor._measurement_notice
-    monitor.show_radar_only_obstacles = True
+    # Balo che kín ống kính ở cự ly gần 0.6 m -> vẫn hiện dấu chấm trên bản đồ Radar 2D
     monitor.frame([radar(.6)], [])
     assert monitor.canvas_distances == [.6]
+    # Ở trạng thái bình thường: vật di chuyển gần trực diện (0.4 m) hiện chấm, còn vật tĩnh không khớp YOLO (móc áo) bị ẩn
+    monitor._cam_vis_state = ("NORMAL", 100., 100.)
+    monitor._verified_radar_ids.clear()
+    monitor.frame([radar(.6, tid=5, speed=0.0)], [])
+    assert monitor.canvas_distances == []
+    monitor.frame([radar(.4, tid=6, speed=0.3)], [])
+    assert monitor.canvas_distances == [.4]
 
 
 def test_speed_and_ttc_use_closing_speed_when_raw_is_nearly_zero():

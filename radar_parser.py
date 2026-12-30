@@ -446,7 +446,7 @@ class RadarStreamDecoder:
 
 def filter_targets_by_range(
     targets: List[RadarTarget],
-    min_range_m: float = 0.5,
+    min_range_m: float = 0.2,
     max_range_m: float = 6.0,
     max_angle_deg: float = 60.0,
 ) -> List[RadarTarget]:
@@ -1303,7 +1303,7 @@ class RadarPipeline:
     ) -> List[RadarTarget]:
         """Xử lý 1 khung mục tiêu thô qua Lọc phạm vi -> Hiệu chuẩn/Lọc nền -> Tracker"""
         now = time.monotonic() if timestamp is None else float(timestamp)
-        min_r = float(self.cfg.get("min_range_m", 0.5))
+        min_r = float(self.cfg.get("min_range_m", 0.2))
         max_r = float(self.cfg.get("max_range_m", 6.0))
         max_ang = float(self.cfg.get("max_angle_deg", 60.0))
         gate_m = float(self.cfg.get("association_gate_m", 0.5))

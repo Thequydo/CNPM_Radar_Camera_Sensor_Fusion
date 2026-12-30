@@ -32,8 +32,6 @@ from radar_parser import RadarWorker, RadarTarget, get_available_ports
 from camera_worker import CameraWorker, get_available_cameras
 from simulation_player import SimulationPlayer, SessionRecorder
 from detector_worker import DetectorWorker, Detection
-from depth_worker import DepthWorker
-from static_obstacles import StaticForeground
 from fusion_engine import (
     FusionEngine, FusedObject, draw_fused_annotations,
     assess_camera_visibility, apply_fog_simulation
@@ -82,16 +80,10 @@ class MonitoringMixin:
         detect_all = bool(config_manager.get("detect_all_obstacles", True))
         use_gpu = bool(config_manager.get("use_gpu", True))
         gpu_dev_id = int(config_manager.get("gpu_device_id", 0))
-        depth_enabled = bool(config_manager.get("depth_enabled", True))
-        depth_model_path = str(config_manager.get("depth_model_path", "models/depth_anything_v2_small_fp16.onnx"))
         self.detect_all_obstacles = detect_all
         self.show_radar_only_obstacles = bool(config_manager.get("show_radar_only_obstacles", False))
         self.use_gpu = use_gpu
-        self.depth_enabled = depth_enabled
-        self.current_depth_map = None
-        self.current_depth_ts = 0.0
         self._last_det_frame_ts = 0.0
-        self._depth_latency_ema = 0.0
         self._ai_latency_ema = 0.0
         self._last_gpu_badge_t = 0.0
         self.detector_worker = DetectorWorker(
@@ -103,17 +95,6 @@ class MonitoringMixin:
             gpu_device_id=gpu_dev_id,
         )
         self.detector_worker.detections_ready.connect(self._on_detections_ready)
-
-        # Depth Anything V2 Small FP16 (GPU ~8Hz, đồng bộ ORT_GPU_LOCK): CHỈ phân biệt thứ tự gần–xa, không bịa số mét
-        self.depth_worker = DepthWorker(
-            model_path=depth_model_path,
-            input_size=224,
-            use_gpu=use_gpu,
-            gpu_device_id=gpu_dev_id,
-            min_interval_sec=0.12,
-        )
-        self.depth_worker.set_enabled(depth_enabled)
-        self.depth_worker.depth_ready.connect(self._on_depth_map_ready)
         self._refresh_ai_device_badge()
 
         # Bộ máy Sensor Fusion kết hợp Radar & Camera
@@ -137,12 +118,10 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
-        self.current_depth_map = None
-        self.current_depth_ts = 0.0
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         if hasattr(self, "fusion_engine") and hasattr(self.fusion_engine, "_radar_assoc_history"):
-            self.fusion_engine._radar_assoc_history.clear()
+            self.fusion_engine.reset_tracking()
         self._reset_peak_incident_snapshot()
         self._reset_live_incident_state()
 
@@ -510,7 +489,6 @@ class MonitoringMixin:
         self._measurement_notice = ""
         self._near_sample_t = -1.
         self._near_until = 0.
-        self._foreground = StaticForeground()
         self._camera_names = ()
         self._count_key = None
         self._last_live_update = None
@@ -521,12 +499,10 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
-        self.current_depth_map = None
-        self.current_depth_ts = 0.0
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         if hasattr(self, "fusion_engine") and hasattr(self.fusion_engine, "_radar_assoc_history"):
-            self.fusion_engine._radar_assoc_history.clear()
+            self.fusion_engine.reset_tracking()
         self._reset_live_incident_state()
         if hasattr(self, "radar_canvas"):
             self.radar_canvas.set_simulation_mode(sim)
@@ -588,8 +564,6 @@ class MonitoringMixin:
 
             self.camera_worker.start()
             self.detector_worker.start()
-            if hasattr(self, "depth_worker") and self.depth_worker.is_ready:
-                self.depth_worker.start()
             self.radar_worker.start()
             self._live_watchdog.start()
 
@@ -749,12 +723,10 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
-        self.current_depth_map = None
-        self.current_depth_ts = 0.0
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         if hasattr(self, "fusion_engine") and hasattr(self.fusion_engine, "_radar_assoc_history"):
-            self.fusion_engine._radar_assoc_history.clear()
+            self.fusion_engine.reset_tracking()
         if hasattr(self, "radar_canvas"):
             self.radar_canvas.set_primary_alert(AlertSeverity.SAFE, None)
             self.radar_canvas.update_targets([])
@@ -775,7 +747,6 @@ class MonitoringMixin:
         self._measurement_notice = ""
         self._near_sample_t = -1.
         self._near_until = 0.
-        self._foreground = StaticForeground()
         self._camera_names = ()
         self._count_key = None
         self._last_radar_rx_t = 0.0
@@ -802,11 +773,8 @@ class MonitoringMixin:
             self.camera_worker.stop()
         if hasattr(self, 'detector_worker') and self.detector_worker.isRunning():
             self.detector_worker.stop()
-        if hasattr(self, 'depth_worker') and self.depth_worker.isRunning():
-            self.depth_worker.stop()
         if hasattr(self, 'radar_worker') and self.radar_worker.isRunning():
             self.radar_worker.stop()
-        self.current_depth_map = None
 
         if hasattr(self, "combo_sim_scenario"):
             self.combo_sim_scenario.setEnabled(True)
@@ -820,12 +788,10 @@ class MonitoringMixin:
         self._verified_radar_ids = {}
         self._last_cam_det_t = 0.0
         self.current_detections = []
-        self.current_depth_map = None
-        self.current_depth_ts = 0.0
         if hasattr(self, "detector_worker"):
             self.detector_worker.reset_tracker()
         if hasattr(self, "fusion_engine") and hasattr(self.fusion_engine, "_radar_assoc_history"):
-            self.fusion_engine._radar_assoc_history.clear()
+            self.fusion_engine.reset_tracking()
         self.current_detections = []
         self.current_fused_objects = []
         self.current_frame = None
@@ -1008,7 +974,8 @@ class MonitoringMixin:
             return
         self._last_radar_rx_t = stamp
         if not self._calibrated_replay:
-            targets = [t for t in targets if not getattr(t, "missed_frames", 0)]
+            # Cho phép cầu nối Kalman (missed_frames <= 3) để khung radar không nhấp nháy/mất khi di chuyển hoặc đứng yên
+            targets = [t for t in targets if int(getattr(t, "missed_frames", 0) or 0) <= 3]
         if hasattr(self, "session_recorder") and self.session_recorder.is_recording:
             self.session_recorder.write_radar_targets(targets)
 
@@ -1311,16 +1278,6 @@ class MonitoringMixin:
         if ang_deg >= 12.0:
             return "bên PHẢI"
         return "phía TRƯỚC"
-
-    def _on_depth_map_ready(self, depth_map: np.ndarray, latency_ms: float, frame_ts: float = 0.0):
-        """Nhận bản đồ độ sâu tương đối mới nhất kèm mốc thời gian khung hình từ DepthWorker."""
-        if getattr(self, "_live_stopped", False) or (frame_ts and frame_ts < getattr(self, "_live_started_t", 0.0)):
-            return
-        self.current_depth_map = depth_map
-        self.current_depth_ts = float(frame_ts) if frame_ts and frame_ts > 0.0 else time.monotonic()
-        if latency_ms > 0.0:
-            prev = float(getattr(self, "_depth_latency_ema", 0.0))
-            self._depth_latency_ema = latency_ms if prev <= 0.0 else (0.25 * latency_ms + 0.75 * prev)
 
     def _evaluate_collision_risk(self):
         """Đánh giá trạng thái an toàn qua AlertStateMachine, cảnh báo chỉ hướng và gom sự cố IncidentAggregator"""
@@ -1710,8 +1667,6 @@ class MonitoringMixin:
         self.current_frame = frame
         frame_ts = time.monotonic()
         self._last_camera_t = frame_ts
-        if hasattr(self, 'depth_worker') and self.depth_worker.isRunning() and getattr(self, 'depth_enabled', True):
-            self.depth_worker.push_frame(frame, frame_ts)
         if hasattr(self, 'detector_worker') and self.detector_worker.isRunning():
             self.detector_worker.push_frame(frame, frame_ts)
             # Chỉ nội suy Optical Flow khi chạy CPU chậm (> 95ms chưa có kết quả YOLO mới),
@@ -1874,8 +1829,8 @@ class MonitoringMixin:
         if hasattr(self, "check_sim") and self.check_sim.isChecked():
             return
         now = time.monotonic()
-        no_radar = now - self._last_radar_rx_t > 0.30 or not self._last_radar_rx_t
-        no_camera = now - self._last_camera_t > 0.35 or not self._last_camera_t
+        no_radar = now - self._last_radar_rx_t > 0.75 or not self._last_radar_rx_t
+        no_camera = now - self._last_camera_t > 0.75 or not self._last_camera_t
         if not no_radar and not no_camera:
             return
         if no_radar:
@@ -1887,24 +1842,26 @@ class MonitoringMixin:
         self._last_live_update = None
         self._measurement_notice = "Mất dữ liệu radar" if no_radar else "Mất dữ liệu camera"
         # Radar mất kết nối vẫn giữ các khung còn mới, bỏ hẳn số đo cũ.
-        fresh_det = now - getattr(self, "_last_det_frame_ts", 0.) <= .35
-        fresh_depth = now - getattr(self, "current_depth_ts", 0.) <= .45
+        fresh_det = now - getattr(self, "_last_det_frame_ts", 0.) <= .75
         self.current_fused_objects = [] if no_camera else [
             self._visual_only(o.detection) for o in getattr(self, "current_fused_objects", [])
-            if o.detection is not None and (fresh_depth if o.detection.class_id == -2 else fresh_det)]
+            if o.detection is not None and fresh_det]
         self._update_live_counts(self.current_fused_objects)
         self._publish_targets([])
         self._refresh_fusion_mode_badge()
         if no_camera and self.current_frame is not None:
             self.current_frame = None
             self.current_detections = []
-            self.current_depth_map = None
             self.camera_view.setText("Mất tín hiệu camera")
 
     def _publish_live_fusion(self, objects, now, degraded, det_ts):
-        # Chỉ các cặp khớp ở nhịp này mới được xác nhận. Không tái dùng
-        # khoảng cách của một ID cũ sau khi mất đối tượng camera.
-        self._verified_radar_ids = {o.id: now for o in objects if o.is_associated}
+        # Giữ grace period 0.45s cho ID đã khớp để chống nhấp nháy bản đồ 2D khi người di chuyển
+        verified = getattr(self, "_verified_radar_ids", {})
+        verified = {tid: ts for tid, ts in verified.items() if (now - ts) <= 0.45}
+        for o in objects:
+            if o.is_associated:
+                verified[int(o.id)] = now
+        self._verified_radar_ids = verified
         # Camera-first áp dụng cả khi ba lô che ống kính làm ảnh chuyển sang LOW_LIGHT.
         independent = getattr(self, "show_radar_only_obstacles", False)
         candidates = [o.radar_target for o in objects if o.radar_target is not None
@@ -1914,16 +1871,14 @@ class MonitoringMixin:
         visible = [o for o in objects if o.radar_target is None or o.id in ids]
         self.current_fused_objects = visible
         self._update_live_counts(visible)
-        if not self._last_radar_rx_t or now - self._last_radar_rx_t > 0.30:
+        if not self._last_radar_rx_t or now - self._last_radar_rx_t > 0.75:
             notice = "Mất dữ liệu radar"
         elif now < getattr(self, "_near_until", 0.):
             notice = "Tín hiệu dưới ngưỡng đo · Kiểm tra vùng gần"
         elif degraded and not targets:
             notice = "Camera tối hoặc bị che · Kiểm tra tầm nhìn"
-        elif not det_ts or now - det_ts > 0.35:
+        elif not det_ts or now - det_ts > 0.75:
             notice = "Chưa có nhận diện camera mới"
-        elif any(o.detection is not None and o.radar_target is None for o in visible):
-            notice = "Có vật chưa đo được khoảng cách"
         else:
             notice = ""
         self._measurement_notice = notice
@@ -1965,16 +1920,15 @@ class MonitoringMixin:
 
         live = not is_sim and not self._calibrated_replay
         radar_for_fusion = self._raw_fusion_targets
-        use_depth_now = bool(getattr(self, "depth_enabled", True)) and not self._calibrated_replay
-        depth_ts_now = float(getattr(self, "current_depth_ts", 0.0))
         det_ts_now = float(getattr(self, "_last_det_frame_ts", 0.0)) or float(getattr(self, "_last_det_ready_t", 0.0))
         if live:
-            if not last_rx or radar_dt > 0.30:
+            if not last_rx or radar_dt > 0.75:
                 radar_for_fusion = []
                 self.fusion_engine.reset_tracking()
-            if not det_ts_now or mono_now - det_ts_now > 0.35:
+            if not det_ts_now or mono_now - det_ts_now > 0.75:
                 detections = []
-            detections = [d for d in detections if not getattr(d, "missed_frames", 0)]
+            # Giữ cầu nối Kalman (missed_frames <= 3) để khung không nhấp nháy khi di chuyển nhanh
+            detections = [d for d in detections if int(getattr(d, "missed_frames", 0) or 0) <= 3]
             if detections and len(radar_for_fusion) > 1:
                 radar_for_fusion = self.fusion_engine.deduplicate_radar_by_detections(
                     radar_for_fusion, detections, frame.shape[:2])
@@ -1988,23 +1942,13 @@ class MonitoringMixin:
             danger_ttc_s=self.danger_ttc,
             radar_dt_sec=radar_dt,
             now_ts=mono_now,
-            depth_map=self.current_depth_map if use_depth_now else None,
-            depth_ts=depth_ts_now if (use_depth_now and depth_ts_now > 0.0) else None,
             det_ts=det_ts_now if det_ts_now > 0.0 else None,
             radar_ts=last_rx if last_rx > 0.0 else None,
         )
         allow_radar_only = bool(getattr(self, "show_radar_only_obstacles", False))
         if live:
-            # Dữ liệu giữ dấu không phải phép đo hiện tại. Không dùng lại mét cũ.
             fused_objects = [self._visual_only(o.detection) if o.sensor_mode == "RCS_ASSIST"
                              else o for o in fused_objects]
-            if (use_depth_now and getattr(self, "detect_all_obstacles", True)
-                    and getattr(self, "keep_static_targets", True)):
-                if not hasattr(self, "_foreground"):
-                    self._foreground = StaticForeground()
-                extra = self._foreground.detect(self.current_depth_map, depth_ts_now, mono_now,
-                                                frame.shape, detections)
-                fused_objects.extend(self._visual_only(d) for d in extra)
             draw_objects = self._publish_live_fusion(fused_objects, mono_now, camera_degraded, det_ts_now)
             has_radar = bool(self.current_targets)
         else:
@@ -2057,27 +2001,18 @@ class MonitoringMixin:
         provider = getattr(self.detector_worker.detector, "active_provider", "CPUExecutionProvider")
         dot_color = "#2ECC71" if is_gpu else "#F59E0B"
         lat_txt = f" · {latency_ms:.1f}ms" if latency_ms > 0.0 else ""
-        depth_ready = bool(getattr(self, "depth_enabled", False) and hasattr(self, "depth_worker") and self.depth_worker.is_ready)
-        depth_tag = " + Depth" if depth_ready else ""
-        self.gpu_status_label.setText(f"<font color='{dot_color}'>●</font> {model_lbl}{depth_tag}: {dev_lbl}{lat_txt}")
+        self.gpu_status_label.setText(f"<font color='{dot_color}'>●</font> {model_lbl}: {dev_lbl}{lat_txt}")
         self.gpu_status_label.setToolTip(
             f"Mô hình nhận diện: {model_lbl}\n"
-            f"Depth Anything V2 (phân biệt trước–sau tương đối): {'Bật' if depth_ready else 'Tắt'}\n"
             f"Bộ thực thi ONNX Runtime: {provider}\n"
             f"Thiết bị: {dev_lbl}" + (f"\nĐộ trễ suy luận trung bình: {latency_ms:.1f} ms" if latency_ms > 0.0 else "")
         )
         if hasattr(self, "lbl_perf_diag") and latency_ms > 0.0:
-            depth_lat = float(getattr(self, "_depth_latency_ema", 0.0))
-            depth_line = (
-                f"• Phân biệt thứ tự gần–xa: Depth Anything V2 Small FP16 (<b>{depth_lat:.1f} ms</b>, không ước lượng số mét ảo)<br>"
-                if depth_ready and depth_lat > 0.0 else ""
-            )
             self.lbl_perf_diag.setText(
                 f"• Mô hình nhận diện hình ảnh: <b>{model_lbl}</b> (<b>{dev_lbl}</b> / {provider})<br>"
                 f"• Thời gian xử lý nhận diện thực tế: <b>{latency_ms:.1f} ms/khung hình</b><br>"
-                f"{depth_line}"
                 "• Thuật toán theo vết: DetectionTracker (Kalman Filter + Hungarian Algorithm)<br>"
-                "• Hợp nhất Camera-first: Chiếu lỗ kim + Mahalanobis + Hungarian 1-1 + Depth trước–sau"
+                "• Hợp nhất Camera-first: Chiếu lỗ kim + Mahalanobis + Hungarian 1-1 + Giữ khoảng cách vật đứng yên"
             )
 
     def _on_detections_ready(self, detections, frame, latency_ms, frame_ts=None):

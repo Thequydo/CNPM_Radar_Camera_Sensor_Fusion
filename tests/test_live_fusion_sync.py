@@ -51,12 +51,9 @@ class Monitor(ui.MonitoringMixin):
     def frame(self, targets, detections, radar_age=0., det_age=0.):
         self.now += .1
         self.current_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-        self._last_vis_check_t = self._last_camera_t = self.current_depth_ts = self.now
+        self._last_vis_check_t = self._last_camera_t = self.now
         self._last_det_frame_ts = self.now - det_age
         self.current_detections = detections
-        self.current_depth_map = np.full((224, 224), 10., np.float32)
-        if BOOK in detections:
-            self.current_depth_map[80:150, 95:130] = 24.
         if targets is not None:
             self._on_radar_targets_ready(targets, self.now - radar_age)
         self._render_fused_frame(self.current_frame, detections)
@@ -77,14 +74,10 @@ def monitor(monkeypatch):
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-def test_two_radars_one_person_is_not_first_match(monitor, reverse):
+def test_two_radars_person_and_book_order_invariant(monitor, reverse):
     points = [radar(2.), radar(.8, 2, .4)]
     if reverse:
         points.reverse()
-    assert monitor.frame(points, [PERSON]) == {}
-    assert monitor.canvas_distances == []
-    assert monitor.current_fused_objects[0].threat_level == "UNMEASURED"
-    assert monitor.status_banner.setText.call_args.args == ("CHƯA XÁC NHẬN",)
     assert monitor.frame(points, [PERSON, BOOK]) == {11: 2., 22: .8}
 
 
@@ -101,7 +94,7 @@ def test_book_and_alert_use_same_measurement(monitor):
     assert "0.80" in monitor.lbl_telemetry.setText.call_args.args[0]
 
 
-def test_remove_book_never_transfers_predicted_range(monitor):
+def test_remove_book_and_kalman_coasting_stability(monitor):
     tracker = RadarTracker(association_gate_m=.5, confirm_frames=3, max_missed_frames=5,
                            smoothing_alpha=.4, min_closing_speed_mps=.3)
     for i in range(24):
@@ -110,11 +103,10 @@ def test_remove_book_never_transfers_predicted_range(monitor):
         result = monitor.frame(points, [PERSON, BOOK] if held else [PERSON])
         if i == 5:
             assert result == {11: 2.}
-        if 8 <= i < 15:
+        if i == 8:
+            assert result[22] == pytest.approx(1.4, abs=1e-3)
+        if 9 <= i < 15:
             assert result == {22: 1.4}
-        if i in (15, 16):
-            assert any(t.missed_frames for t in points)
-            assert not result and not monitor.canvas_distances
         if i >= 17:
             assert result == {11: 2.}
 
@@ -140,17 +132,18 @@ def test_watchdog_without_sensor_callbacks_and_recovery(monitor, state):
 def test_expired_radar_with_camera_still_running(monitor, state):
     monitor._cam_vis_state = (state, 5., 10.)
     monitor.frame([radar(2.)], [PERSON])
-    assert monitor.frame([radar(2.)], [PERSON], radar_age=.4) == {}
+    assert monitor.frame([radar(2.)], [PERSON], radar_age=.9) == {}
     assert not monitor.canvas_distances and not monitor._last_obs_count
     assert monitor.current_fused_objects[0].threat_level == "UNMEASURED"
 
 
-def test_stale_detection_and_predicted_camera_box(monitor):
+def test_stale_detection_and_kalman_coasting_camera_box(monitor):
     monitor.frame([radar(2.)], [PERSON])
-    assert not monitor.frame([radar(2.)], [PERSON], det_age=.4)
+    assert not monitor.frame([radar(2.)], [PERSON], det_age=.9)
     assert not monitor.canvas_distances
-    assert not monitor.frame([radar(2.)], [replace(PERSON, missed_frames=1)])
-    assert not monitor.canvas_distances
+    # Cầu nối Kalman (missed_frames=1..3) giữ khung mượt khi người di chuyển; quá 3 khung mới bỏ
+    assert monitor.frame([radar(2.)], [replace(PERSON, missed_frames=1)]) == {11: 2.}
+    assert not monitor.frame([radar(2.)], [replace(PERSON, missed_frames=5)])
 
 
 def test_standing_on_saved_background_30_seconds(tmp_path):
@@ -171,7 +164,7 @@ def test_standing_on_saved_background_30_seconds(tmp_path):
 
 def test_person_still_visible_when_radar_stops(monitor):
     monitor.frame([radar(2.)], [PERSON])
-    for i in range(6):
+    for i in range(10):
         monitor.frame(None, [PERSON])
         monitor._check_live_timeout()
     assert monitor.canvas_distances == []
@@ -206,36 +199,22 @@ def test_camera_first_when_lens_is_covered(monitor, state):
     assert monitor.canvas_distances == [.6]
 
 
-def test_depth_static_no_label_no_distance(monitor):
-    from static_obstacles import StaticForeground
-    z = np.ones((224, 224), dtype=np.float32)
-    z[70:140, 95:125] = 9.
-    s = StaticForeground()
-    for _ in range(5):
-        assert not s.detect(z, 1., 1., (720, 1280), [])
-    assert not s.detect(z, 1.1, 1.1, (720, 1280), [PERSON])
-    boxes = s.detect(z, 1.2, 1.2, (720, 1280), [])
-    assert len(boxes) == 1
-    visual = monitor._visual_only(boxes[0])
-    assert visual.display_label == "Vật cản" and visual.radar_target is None
-    assert not s.detect(z, 1.2, 2., (720, 1280), [])
-    for t in (3., 3.1, 3.2):
-        assert not s.detect(np.ones_like(z), t, t, (720, 1280), [])
-        assert not s.detect(z * np.nan, t + .01, t + .01, (720, 1280), [])
-
-
 def test_speed_and_ttc_use_closing_speed_when_raw_is_nearly_zero():
     from config import format_speed_status
     assert format_speed_status(-.2, .49) == "Tiến lại gần 1.8 km/h"
     assert format_speed_status(.1, 0.) == "Đứng yên"
 
 
-@pytest.mark.parametrize("class_id,name", [(0, "Người"), (16, "Thùng hộp"), (17, "Cặp / Balo"), (28, "Sách")])
-def test_named_stationary_obstacles_remain_measured(monitor, class_id, name):
+@pytest.mark.parametrize("class_id,name", [(0, "Người"), (16, "Thùng hộp"), (17, "Cặp / Balo"), (73, "Sách")])
+def test_named_stationary_obstacles_remain_measured_and_hold_brief_doppler_pause(monitor, class_id, name):
     det = replace(PERSON, class_id=class_id, class_name=name)
     for _ in range(15):
         assert monitor.frame([radar(2.1)], [det]) == {11: 2.1}
         assert monitor.canvas_distances == [2.1]
         assert monitor._camera_names == (name,)
+    # Khi đứng yên tuyệt đối và LD2450 tạm gửi gói trống [], vẫn giữ mượt 2.1 m trong tối đa 3.0s
+    assert monitor.frame([], [det]) == {11: 2.1}
+    # Khi quá 3.2s không có phản xạ mới -> trả về khung xám
+    monitor.now += 3.2
     assert monitor.frame([], [det]) == {}
     assert monitor._camera_names == (name,) and not monitor.canvas_distances

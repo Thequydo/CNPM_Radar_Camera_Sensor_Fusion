@@ -39,10 +39,6 @@ except Exception:
 
 from detector_worker import Detection
 from radar_parser import TrackedTarget
-try:
-    from depth_worker import sample_box_relative_depth
-except Exception:
-    sample_box_relative_depth = None
 
 
 @dataclass
@@ -271,7 +267,6 @@ class IAssociator(ABC):
         frame_w: float,
         frame_h: float,
         inf_cost: float = 1e6,
-        depth_map: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """Trả về (cost_mat, prob_mat) phục vụ giải ghép cặp 1-1 Hungarian."""
 
@@ -290,7 +285,6 @@ class MahalanobisAssociator(IAssociator):
         self.offset_x_m = float(offset_x_m)
         self.offset_y_m = float(offset_y_m)
         self.invert_radar_x = bool(invert_radar_x)
-        self._last_det_z_rel: List[Optional[float]] = []
         self._last_overlap_host_persons: set = set()
 
     @property
@@ -316,59 +310,23 @@ class MahalanobisAssociator(IAssociator):
         frame_w: float,
         frame_h: float,
         inf_cost: float = 1e6,
-        depth_map: Optional[np.ndarray] = None,
         track_history: Optional[Dict[int, dict]] = None,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         n_r = len(projected_radar)
         n_d = len(detections)
         cost_mat = np.full((n_r, n_d), inf_cost, dtype=np.float64)
-        self._last_det_z_rel = [None] * n_d
         self._last_overlap_host_persons = set()
         if n_r == 0 or n_d == 0:
             return cost_mat, None
 
         half_fov_rad = math.radians(max(10.0, self.hfov_deg) / 2.0)
         fx = (frame_w / 2.0) / math.tan(half_fov_rad)
-        tan_sigma_theta = math.tan(math.radians(3.5))  # ~3.5 độ sai số góc HLK-LD2450
+        tan_sigma_theta = math.tan(math.radians(4.5))  # ~4.5 độ sai số góc thực tế HLK-LD2450 khi di chuyển
 
-        # Lấy độ sâu tương đối (Depth Anything V2: z_rel càng lớn = càng gần) cho từng khung bao
-        # CHỈ dùng để phân biệt thứ tự trước – sau, TUYỆT ĐỐI không quy đổi thành số mét ảo.
-        # Khi một khung lớn (vd: Người) bị khung nhỏ chồng lên (vd: Sách/Cặp giơ phía trước),
-        # loại trừ vùng khung nhỏ để đo đúng độ sâu bề mặt thật của chủ thể phía sau.
-        det_z_rel: List[Optional[float]] = [None] * n_d
-        if depth_map is not None and sample_box_relative_depth is not None:
-            ih, iw = int(frame_h), int(frame_w)
-            areas = [max(1.0, d.width * d.height) for d in detections]
-            for d_idx, det in enumerate(detections):
-                excl: List[Tuple[float, float, float, float]] = []
-                for o_idx, odet in enumerate(detections):
-                    if o_idx == d_idx or areas[o_idx] > 0.85 * areas[d_idx]:
-                        continue
-                    ix1 = max(det.x1, odet.x1)
-                    iy1 = max(det.y1, odet.y1)
-                    ix2 = min(det.x2, odet.x2)
-                    iy2 = min(det.y2, odet.y2)
-                    if ix2 > ix1 and iy2 > iy1:
-                        inter = (ix2 - ix1) * (iy2 - iy1)
-                        if (inter / areas[o_idx]) >= 0.25:
-                            excl.append((odet.x1, odet.y1, odet.x2, odet.y2))
-                det_z_rel[d_idx] = sample_box_relative_depth(
-                    depth_map,
-                    (det.x1, det.y1, det.x2, det.y2),
-                    (ih, iw),
-                    percentile=50.0 if excl else 70.0,
-                    exclude_boxes_xyxy=excl or None,
-                )
-        self._last_det_z_rel = det_z_rel
-
-        # Phân tách rõ 2 tập vật chồng lên khung Người:
-        # - overlap_fg_to_hosts: chồng hình học lên Người (chưa chắc trước hay sau)
-        # - verified_fg_to_hosts: được Depth Anything V2 xác nhận thực sự ở TRƯỚC Người (z_fg >= 1.05 * z_p)
+        # Nhận diện vật cản nhỏ chồng lên khung Người (vd: Sách, Cặp/Balo giơ trước ngực)
         core_traffic_ids = {0, 1, 2, 3, 5, 7}
         person_indices = [i for i, d in enumerate(detections) if getattr(d, "class_id", -1) == 0]
         overlap_fg_to_hosts: Dict[int, List[int]] = {}
-        verified_fg_to_hosts: Dict[int, List[int]] = {}
-        confirmed_bg_behind_person: set = set()
         for d_idx, det in enumerate(detections):
             if getattr(det, "class_id", -1) in core_traffic_ids:
                 continue
@@ -376,7 +334,6 @@ class MahalanobisAssociator(IAssociator):
             if max(det.width, det.height) < 24.0 or min(det.width, det.height) < 10.0:
                 continue
             ov_hosts: List[int] = []
-            ver_hosts: List[int] = []
             for p_idx in person_indices:
                 pdet = detections[p_idx]
                 p_area = max(1.0, pdet.width * pdet.height)
@@ -388,140 +345,83 @@ class MahalanobisAssociator(IAssociator):
                     inter = (ix2 - ix1) * (iy2 - iy1)
                     if (inter / d_area) >= 0.25 and d_area <= 0.85 * p_area:
                         ov_hosts.append(p_idx)
-                        z_fg = det_z_rel[d_idx]
-                        z_p = det_z_rel[p_idx]
-                        if z_fg is not None and z_p is not None:
-                            if z_fg >= z_p * 1.05:
-                                ver_hosts.append(p_idx)
-                            elif z_fg <= z_p * 0.95:
-                                confirmed_bg_behind_person.add(d_idx)
             if ov_hosts:
                 overlap_fg_to_hosts[d_idx] = ov_hosts
                 self._last_overlap_host_persons.update(ov_hosts)
-            if ver_hosts:
-                verified_fg_to_hosts[d_idx] = ver_hosts
-
-        def _normalized_ranks(pairs_idx_val: List[Tuple[int, float]], reverse: bool = False) -> Dict[int, float]:
-            ordered = sorted(pairs_idx_val, key=lambda kv: kv[1], reverse=reverse)
-            k = len(ordered)
-            if k <= 1:
-                return {ordered[0][0]: 0.0} if k == 1 else {}
-            return {idx: rank_pos / float(k - 1) for rank_pos, (idx, _) in enumerate(ordered)}
 
         for r_idx, (r, px) in enumerate(projected_radar):
-            if px is None or not (-50 <= px <= frame_w + 50):
+            if px is None or not (-60 <= px <= frame_w + 60):
                 continue
 
             cam_y = max(0.3, float(r.y) - self.offset_y_m)
             cam_x = (-float(r.x) if self.invert_radar_x else float(r.x)) - self.offset_x_m
-            sigma_rad = max(22.0, fx * (1.0 + (cam_x / cam_y) ** 2) * tan_sigma_theta)
+            sigma_rad = max(26.0, fx * (1.0 + (cam_x / cam_y) ** 2) * tan_sigma_theta)
             d_now = float(r.distance)
             closing_now = float(getattr(r, "closing_speed_mps", 0.0) or 0.0)
             prev_hist = (track_history or {}).get(int(r.id))
 
-            # Kiểm tra ràng buộc thứ tự gần – xa khi có >= 2 mục tiêu Radar và >= 2 đối tượng Camera
-            # cùng nằm trên một hành lang góc phương vị (bất biến 100% theo thứ tự mảng đầu vào!).
+            # Nếu có >= 2 mục tiêu Radar cùng hướng nhìn (vd: 0.8m và 2.0m) và có vật chồng trước Người:
+            # điểm gần nhất ưu tiên vật tiền cảnh, điểm xa hơn giữ cho Người (bất biến thứ tự mảng).
             beam_radars = [
                 j for j, (rj, pxj) in enumerate(projected_radar)
                 if pxj is not None and abs(pxj - px) <= 130.0
             ]
-            beam_dets_z = [
-                d for d, det in enumerate(detections)
-                if det_z_rel[d] is not None and (det.x1 - 45.0) <= px <= (det.x2 + 45.0)
-            ]
-            use_rank_coupling = False
-            r_rank_val = 0.0
-            d_rank_map: Dict[int, float] = {}
-            if len(beam_radars) >= 2 and len(beam_dets_z) >= 2:
+            has_multi_beam_fg = False
+            is_nearest_on_beam = False
+            if len(beam_radars) >= 2 and overlap_fg_to_hosts:
                 r_dists = [float(projected_radar[j][0].distance) for j in beam_radars]
-                d_zs = [float(det_z_rel[d]) for d in beam_dets_z]
-                if (max(r_dists) - min(r_dists)) >= 0.25 and (max(d_zs) / max(1e-6, min(d_zs))) >= 1.05:
-                    use_rank_coupling = True
-                    r_rank_map = _normalized_ranks(
-                        [(j, float(projected_radar[j][0].distance)) for j in beam_radars],
-                        reverse=False,  # cự ly nhỏ nhất -> rank 0.0 (gần nhất)
-                    )
-                    d_rank_map = _normalized_ranks(
-                        [(d, float(det_z_rel[d])) for d in beam_dets_z],
-                        reverse=True,   # z_rel lớn nhất -> rank 0.0 (gần nhất)
-                    )
-                    r_rank_val = r_rank_map[r_idx]
+                if (max(r_dists) - min(r_dists)) >= 0.25:
+                    has_multi_beam_fg = True
+                    is_nearest_on_beam = (d_now <= min(r_dists) + 0.05)
 
-            # Quyết định chế độ ghép đơn mục tiêu dựa trên bằng chứng vật lý (KHÔNG cướp cự ly mù quáng):
-            # Dùng mốc tích lũy host_person_dist_m (không bị trượt dần theo EMA nhiều khung) để phát hiện bước nhảy cự ly >= 0.25m.
             fg_mode = "NEUTRAL"
-            if not use_rank_coupling:
-                if prev_hist is not None:
-                    prev_cls = int(prev_hist.get("class_id", -1))
-                    prev_dist = float(prev_hist.get("dist_m", d_now))
-                    host_p_dist = prev_hist.get("host_person_dist_m")
-                    ref_person_dist = float(host_p_dist) if host_p_dist is not None else prev_dist
-                    if prev_cls == 0:
-                        if (ref_person_dist - d_now) >= 0.25 and d_now <= 2.2:
-                            fg_mode = "ALLOW_FG"
-                        else:
-                            fg_mode = "KEEP_PERSON"
+            if has_multi_beam_fg:
+                fg_mode = "ALLOW_FG" if is_nearest_on_beam else "KEEP_PERSON"
+            elif prev_hist is not None:
+                prev_cls = int(prev_hist.get("class_id", -1))
+                prev_dist = float(prev_hist.get("dist_m", d_now))
+                host_p_dist = prev_hist.get("host_person_dist_m")
+                ref_person_dist = float(host_p_dist) if host_p_dist is not None else prev_dist
+                if prev_cls == 0:
+                    if (ref_person_dist - d_now) >= 0.25 and d_now <= 2.2:
+                        fg_mode = "ALLOW_FG"
                     else:
-                        if host_p_dist is not None and abs(d_now - float(host_p_dist)) <= 0.20 and (d_now - prev_dist) >= 0.25:
-                            fg_mode = "KEEP_PERSON"
-                        elif d_now <= 2.2 and (host_p_dist is None or d_now <= float(host_p_dist) - 0.20):
-                            fg_mode = "ALLOW_FG"
+                        fg_mode = "KEEP_PERSON"
                 else:
-                    # Khung khởi tạo (chưa có lịch sử track): chỉ cho phép ưu tiên vật tiền cảnh khi thực sự ở gần
-                    has_ver_fg_on_beam = any(
-                        (detections[fi].x1 - 30.0) <= px <= (detections[fi].x2 + 30.0)
-                        for fi in verified_fg_to_hosts
-                    )
-                    has_ov_fg_on_beam = any(
-                        (detections[fi].x1 - 30.0) <= px <= (detections[fi].x2 + 30.0)
-                        for fi in overlap_fg_to_hosts
-                        if fi not in confirmed_bg_behind_person
-                    )
-                    if has_ver_fg_on_beam and d_now <= 1.5:
+                    if host_p_dist is not None and abs(d_now - float(host_p_dist)) <= 0.20 and (d_now - prev_dist) >= 0.25:
+                        fg_mode = "KEEP_PERSON"
+                    elif d_now <= 2.2 and (host_p_dist is None or d_now <= float(host_p_dist) - 0.20):
                         fg_mode = "ALLOW_FG"
-                    elif has_ov_fg_on_beam and depth_map is None and d_now <= 1.1 and closing_now >= 0.30:
-                        fg_mode = "ALLOW_FG"
+            else:
+                has_ov_fg_on_beam = any(
+                    (detections[fi].x1 - 30.0) <= px <= (detections[fi].x2 + 30.0)
+                    for fi in overlap_fg_to_hosts
+                )
+                if has_ov_fg_on_beam and d_now <= 1.1 and closing_now >= 0.30:
+                    fg_mode = "ALLOW_FG"
 
-            # Xác định tập vật tiền cảnh hợp lệ và tập Người đứng sau tương ứng khi ALLOW_FG
             allowed_fg_indices = set()
             penalized_persons = set()
             if fg_mode == "ALLOW_FG":
-                fg_source = verified_fg_to_hosts if depth_map is not None else overlap_fg_to_hosts
-                for fg_idx, hosts in fg_source.items():
-                    if fg_idx in confirmed_bg_behind_person:
-                        continue
+                for fg_idx, hosts in overlap_fg_to_hosts.items():
                     fg_det = detections[fg_idx]
                     if (fg_det.x1 - 30.0) <= px <= (fg_det.x2 + 30.0):
                         allowed_fg_indices.add(fg_idx)
                         penalized_persons.update(hosts)
 
-            # Đối với chế độ đơn mục tiêu NEUTRAL (không có vật tiền cảnh được phép cướp cự ly):
-            # chỉ dùng Depth để phạt nền phía sau (vd: Ghế sau Người), KHÔNG phạt chủ thể Người bởi vật cầm tay chưa được phép.
-            non_fg_beam_z = [
-                det_z_rel[i]
-                for i, det in enumerate(detections)
-                if det_z_rel[i] is not None
-                and (det.x1 - 35.0) <= px <= (det.x2 + 35.0)
-                and (i not in overlap_fg_to_hosts or i in allowed_fg_indices)
-            ]
-            max_non_fg_z = max(non_fg_beam_z) if len(non_fg_beam_z) >= 2 else None
-
             for d_idx, det in enumerate(detections):
                 cx = det.cx
                 w_box = det.width
-                sigma_cam = max(32.0, 0.38 * w_box)
+                sigma_cam = max(36.0, 0.42 * w_box)
                 var_tot = sigma_rad * sigma_rad + sigma_cam * sigma_cam
 
                 diff = abs(px - cx)
                 maha_sq = (diff * diff) / var_tot
-                gate_px = max(0.8 * w_box, 120.0)
+                gate_px = max(0.95 * w_box, 145.0)
 
-                if (det.x1 - 95 <= px <= det.x2 + 95) and (maha_sq <= 6.5 or diff <= gate_px):
-                    base_cost = maha_sq + 0.002 * diff
-                    if use_rank_coupling and d_idx in d_rank_map:
-                        # Ràng buộc nhất quán thứ tự gần – xa giữa Radar và Depth Anything V2 (bất biến thứ tự đầu vào)
-                        base_cost = base_cost + 5.0 * abs(r_rank_val - d_rank_map[d_idx])
-                    elif fg_mode == "KEEP_PERSON":
+                if (det.x1 - 115 <= px <= det.x2 + 115) and (maha_sq <= 7.5 or diff <= gate_px):
+                    base_cost = maha_sq + 0.002 * diff + 0.35 * float(int(getattr(r, "missed_frames", 0) or 0))
+                    if fg_mode == "KEEP_PERSON":
                         if getattr(det, "class_id", -1) == 0:
                             base_cost = base_cost * 0.55
                         elif d_idx in overlap_fg_to_hosts:
@@ -532,19 +432,10 @@ class MahalanobisAssociator(IAssociator):
                         elif d_idx in penalized_persons:
                             base_cost = base_cost + 2.2
                     else:
-                        # NEUTRAL: không cho vật chồng nhỏ ở cự ly > 1.5m tự cướp số đo của Người;
-                        # đồng thời vẫn phạt vật ở nền phía sau (vd: Ghế phía sau Người).
                         if d_idx in overlap_fg_to_hosts and d_now > 1.5:
                             base_cost = base_cost + 1.5
-                        elif d_idx in confirmed_bg_behind_person:
-                            base_cost = base_cost + 1.8
-                        elif max_non_fg_z is not None and det_z_rel[d_idx] is not None and (det.x1 - 35.0) <= px <= (det.x2 + 35.0):
-                            if det_z_rel[d_idx] < max_non_fg_z * 0.85:
-                                base_cost = base_cost + 1.6
-                            elif det_z_rel[d_idx] >= max_non_fg_z * 0.97:
-                                base_cost = max(0.0, base_cost - 0.35)
 
-                    # Duy trì liên kết liên tục theo cặp (radar_id, detection.track_id) khi không mâu thuẫn vật lý
+                    # Duy trì liên kết liên tục theo cặp (radar_id, detection.track_id) khi di chuyển
                     if prev_hist is not None and fg_mode != "ALLOW_FG":
                         prev_tid = int(prev_hist.get("det_track_id", -1))
                         det_tid = int(getattr(det, "track_id", -1))
@@ -588,11 +479,13 @@ class FusionEngine:
         self._angle_hist: Dict[int, Tuple[float, float, float]] = {}
         self._person_rcs_memory: Dict[int, dict] = {}
         self._radar_assoc_history: Dict[int, dict] = {}
+        self._static_hold_memory: Dict[int, dict] = {}
 
     def reset_tracking(self):
         """Xóa liên kết giữa hai phiên đo hoặc sau khi radar mất tín hiệu."""
         self._radar_assoc_history.clear()
         self._person_rcs_memory.clear()
+        self._static_hold_memory.clear()
         self._threat_hold.clear()
         self._angle_hist.clear()
         self._last_assoc_conf.clear()
@@ -659,20 +552,18 @@ class FusionEngine:
         danger_ttc_s: float = 1.8,
         radar_dt_sec: float = 0.0,
         now_ts: Optional[float] = None,
-        depth_map: Optional[np.ndarray] = None,
-        depth_ts: Optional[float] = None,
         det_ts: Optional[float] = None,
         radar_ts: Optional[float] = None,
-        max_radar_age_sec: float = 0.30,
-        max_det_age_sec: float = 0.35,
-        max_depth_age_sec: float = 0.45,
-        max_depth_det_skew_sec: float = 0.35,
+        max_radar_age_sec: float = 0.75,
+        max_det_age_sec: float = 0.75,
+        static_hold_sec: float = 3.0,
     ) -> List[FusedObject]:
         """
-        Thực hiện ghép cặp tối ưu toàn cục 1-1 bằng Mahalanobis + Hungarian Assignment,
-        kiểm soát thời hạn dữ liệu của cả 3 luồng (Radar <= 300ms, YOLO <= 350ms, Depth <= 450ms),
-        ràng buộc thứ tự gần–xa, từ chối ghép khi mơ hồ (kể cả hoán vị 2-2 cùng phương vị),
-        duy trì track_id, giữ dấu người đi bộ khi bị che khuất RCS, và khử phản xạ trùng trên thân xe.
+        Thực hiện ghép cặp tối ưu toàn cục 1-1 bằng Mahalanobis + Hungarian Assignment:
+        - Giữ cầu nối Kalman (missed_frames <= 3) chống mất khung khi người/vật di chuyển.
+        - Giữ khoảng cách thật tối đa `static_hold_sec` (3.0s) khi Radar đang kết nối nhưng tạm nghỉ Doppler
+          do người/vật đứng hoàn toàn bất động tại cùng vị trí trên Camera.
+        - Loại bỏ phản xạ đa đường trên cùng thân người/xe và kiểm soát thời hạn cảm biến.
         """
         now = float(now_ts) if now_ts is not None else time.monotonic()
         self._last_assoc_conf.clear()
@@ -684,22 +575,27 @@ class FusionEngine:
             del self._angle_hist[k]
         for k in [k for k, h in self._radar_assoc_history.items() if now - h["ts"] > 4.0]:
             del self._radar_assoc_history[k]
+        for k in [k for k, m in self._static_hold_memory.items() if now - m["ts"] > static_hold_sec]:
+            del self._static_hold_memory[k]
 
-        # 1. Kiểm soát thời hạn dữ liệu Radar (loại bỏ mục tiêu quá cũ -> chuyển Camera về Chưa đo)
-        effective_radar = [r for r in radar_targets
-                           if getattr(r, "valid", True) and not getattr(r, "missed_frames", 0)]
-        if effective_radar:
-            radar_stale = False
-            if radar_ts is not None:
-                if float(radar_ts) <= 0.0 or (now - float(radar_ts)) > max_radar_age_sec:
-                    radar_stale = True
-            elif radar_dt_sec > max_radar_age_sec:
+        # 1. Kiểm soát thời hạn dữ liệu Radar (cho phép cầu nối Kalman missed_frames <= 3 chống nhấp nháy)
+        radar_stale = False
+        if radar_ts is not None:
+            if float(radar_ts) <= 0.0 or (now - float(radar_ts)) > max_radar_age_sec:
                 radar_stale = True
-            if radar_stale:
-                effective_radar = []
+        elif radar_dt_sec > max_radar_age_sec:
+            radar_stale = True
 
-        # 2. Kiểm soát thời hạn dữ liệu YOLO (loại bỏ khung bao quá cũ -> không ghép với Radar mới)
-        effective_detections = [d for d in detections if not getattr(d, "missed_frames", 0)]
+        effective_radar = [] if radar_stale else [
+            r for r in radar_targets
+            if getattr(r, "valid", True) and int(getattr(r, "missed_frames", 0) or 0) <= 3
+        ]
+
+        # 2. Kiểm soát thời hạn dữ liệu YOLO (cho phép cầu nối Kalman missed_frames <= 3 khi nhòe chuyển động)
+        effective_detections = [
+            d for d in detections
+            if int(getattr(d, "missed_frames", 0) or 0) <= 3
+        ]
         if effective_detections and det_ts is not None:
             if float(det_ts) <= 0.0 or (now - float(det_ts)) > max_det_age_sec:
                 effective_detections = []
@@ -709,15 +605,6 @@ class FusionEngine:
         if effective_radar and effective_detections and radar_ts is not None and det_ts is not None:
             if abs(float(radar_ts) - float(det_ts)) > max(max_radar_age_sec, max_det_age_sec):
                 radar_det_skewed = True
-
-        # 4. Loại bỏ bản đồ độ sâu quá cũ hoặc lệch mốc thời gian quá xa so với khung nhận diện YOLO
-        effective_depth_map = depth_map
-        if effective_depth_map is not None and depth_ts is not None:
-            depth_ts_f = float(depth_ts)
-            if depth_ts_f <= 0.0 or (now - depth_ts_f) > max_depth_age_sec:
-                effective_depth_map = None
-            elif det_ts is not None and float(det_ts) > 0.0 and abs(depth_ts_f - float(det_ts)) > max_depth_det_skew_sec:
-                effective_depth_map = None
 
         if radar_dt_sec > 0.005 and effective_radar:
             effective_radar = compensate_radar_motion(effective_radar, radar_dt_sec)
@@ -744,7 +631,6 @@ class FusionEngine:
         INF_COST = 1e6
         n_r = len(projected_radar)
         n_d = len(effective_detections)
-        det_z_rel: List[Optional[float]] = [None] * n_d
         overlap_host_persons: set = set()
         if isinstance(self.associator, MahalanobisAssociator):
             cost_mat, prob_mat = self.associator.build_cost_matrix(
@@ -753,10 +639,8 @@ class FusionEngine:
                 frame_w,
                 frame_h,
                 inf_cost=INF_COST,
-                depth_map=effective_depth_map,
                 track_history=self._radar_assoc_history,
             )
-            det_z_rel = list(self.associator._last_det_z_rel)
             overlap_host_persons = set(self.associator._last_overlap_host_persons)
         else:
             cost_mat, prob_mat = self.associator.build_cost_matrix(
@@ -770,10 +654,8 @@ class FusionEngine:
         if n_r > 0 and n_d > 0 and not radar_det_skewed:
             raw_pairs = _hungarian_assign_fusion(cost_mat, max_valid_cost=1e5)
             assigned_det_set = {d for _, d in raw_pairs}
-            unused_radars = set(range(n_r)) - {r for r, _ in raw_pairs}
 
-            # Cổng 2A: Kiểm tra mơ hồ hoán vị 2-2 (vd: 2 Người ID 11 và ID 33 cùng phương vị, không có Depth/lịch sử track)
-            # Nếu đổi chéo (r1->d2, r2->d1) cho tổng chi phí gần bằng (<= 0.25), lời giải phụ thuộc thứ tự mảng -> TỪ CHỐI cả hai!
+            # Cổng 2A: Kiểm tra mơ hồ hoán vị 2-2 (vd: 2 Người cùng phương vị chưa khóa track_id)
             swap_ambiguous_pair_idxs: set = set()
             for i in range(len(raw_pairs)):
                 r1, d1 = raw_pairs[i]
@@ -789,7 +671,7 @@ class FusionEngine:
                         swap_ambiguous_pair_idxs.add(i)
                         swap_ambiguous_pair_idxs.add(j)
 
-            # Cổng 2B: Kiểm tra mơ hồ 1-vs-2 với các ứng viên chưa được ghép (xét cả track_id thay vì chỉ class_id)
+            # Cổng 2B: Kiểm tra mơ hồ 1-vs-2 khi 2 khung Camera cùng phương vị tranh 1 điểm Radar
             accepted_pairs: List[Tuple[int, int]] = []
             for p_i, (r_idx, d_idx) in enumerate(raw_pairs):
                 if p_i in swap_ambiguous_pair_idxs:
@@ -812,12 +694,6 @@ class FusionEngine:
 
                 is_ambiguous = False
                 chosen_cost = float(cost_mat[r_idx, d_idx])
-                # Hai điểm radar cạnh tranh một khung hình. Không lấy thứ tự
-                # đầu vào làm bằng chứng gán cự ly khi chi phí gần như bằng nhau.
-                if any(float(cost_mat[alt, d_idx]) <= chosen_cost + 0.12
-                       for alt in unused_radars):
-                    continue
-                z_d = det_z_rel[d_idx] if d_idx < len(det_z_rel) else None
                 for alt_d in range(n_d):
                     if alt_d == d_idx or alt_d in assigned_det_set:
                         continue
@@ -825,7 +701,6 @@ class FusionEngine:
                     if alt_cost >= 1e5 or (alt_cost - chosen_cost) > 0.12:
                         continue
                     alt_det = effective_detections[alt_d]
-                    # Nếu cùng lớp nhưng chưa khóa theo track_id riêng biệt thì không cho locked_by_history bỏ qua mơ hồ
                     if locked_by_history and (
                         (det_tid >= 0 and prev_tid == det_tid)
                         or int(getattr(alt_det, "class_id", -1)) != int(getattr(det, "class_id", -1))
@@ -835,15 +710,8 @@ class FusionEngine:
                         continue
                     if int(getattr(det, "class_id", -1)) in self.VEHICLE_CLASSES and int(getattr(alt_det, "class_id", -1)) == 0:
                         continue
-                    z_alt = det_z_rel[alt_d] if alt_d < len(det_z_rel) else None
-                    depth_separated = (
-                        z_d is not None
-                        and z_alt is not None
-                        and (max(z_d, z_alt) / max(1e-6, min(z_d, z_alt))) >= 1.06
-                    )
-                    if not depth_separated:
-                        is_ambiguous = True
-                        break
+                    is_ambiguous = True
+                    break
                 if not is_ambiguous:
                     accepted_pairs.append((r_idx, d_idx))
 
@@ -854,8 +722,6 @@ class FusionEngine:
                 r, px = projected_radar[r_idx]
                 det = effective_detections[d_idx]
 
-                # Cập nhật lịch sử liên kết theo (radar_id, class_id, track_id) và đóng băng mốc cự ly Người
-                # khi có vật tiền cảnh đang chồng lên để phát hiện đúng bước tụt cự ly tích lũy qua nhiều khung hình.
                 prev_hist = self._radar_assoc_history.get(int(r.id))
                 if int(getattr(det, "class_id", -1)) == 0:
                     if d_idx in overlap_host_persons and prev_hist is not None and prev_hist.get("host_person_dist_m") is not None:
@@ -872,6 +738,22 @@ class FusionEngine:
                     "dist_m": float(r.distance),
                     "ts": now,
                     "host_person_dist_m": host_person_dist,
+                }
+
+                # Lưu bộ nhớ giữ khoảng cách cho đối tượng đứng yên (chống LD2450 tạm ngắt Doppler khi bất động)
+                det_tid = int(getattr(det, "track_id", -1))
+                hold_key = det_tid if det_tid >= 0 else (-1000 - int(r.id))
+                self._static_hold_memory[hold_key] = {
+                    "cx": float(det.cx),
+                    "cy": float(det.cy),
+                    "w": float(det.width),
+                    "h": float(det.height),
+                    "class_id": int(getattr(det, "class_id", -1)),
+                    "radar_id": int(r.id),
+                    "x_m": float(r.x),
+                    "y_m": float(r.y),
+                    "dist_m": float(r.distance),
+                    "ts": now,
                 }
 
                 # Đánh giá mức độ cảnh báo của đối tượng và tốc độ góc phương vị
@@ -932,13 +814,15 @@ class FusionEngine:
                     arad = assoc.radar_target
                     if adet is None or arad is None:
                         continue
-                    if adet.class_id not in self.VEHICLE_CLASSES:
+                    if adet.class_id not in self.VEHICLE_CLASSES and adet.class_id != 0:
                         continue
-                    if adet.x1 <= px <= adet.x2:
+                    if adet.x1 - 30 <= px <= adet.x2 + 30:
                         dx_m = abs(float(r.x) - float(arad.x))
                         dy_m = abs(float(r.y) - float(arad.y))
                         dv_kmh = abs(float(r.speed_kmh) - float(arad.speed_kmh))
-                        if dx_m <= 0.65 and dy_m <= 0.90 and dv_kmh <= 4.5:
+                        max_dx = 0.65 if adet.class_id in self.VEHICLE_CLASSES else 0.55
+                        max_dy = 0.90 if adet.class_id in self.VEHICLE_CLASSES else 0.75
+                        if dx_m <= max_dx and dy_m <= max_dy and dv_kmh <= 5.0:
                             is_multipath_dup = True
                             break
             if is_multipath_dup:
@@ -967,6 +851,7 @@ class FusionEngine:
 
         # Bước 4: Thêm các nhận diện Camera CHƯA ghép được (kích hoạt giữ dấu Big RCS Masking cho Người nếu đứng cạnh xe lớn)
         vehicle_dets = [d for d in effective_detections if getattr(d, "class_id", -1) in self.VEHICLE_CLASSES]
+        used_radar_ids = {int(projected_radar[ri][0].id) for ri in matched_radar}
         for d_idx, det in enumerate(effective_detections):
             if d_idx in matched_det:
                 continue
@@ -1005,6 +890,71 @@ class FusionEngine:
                     threat_color_bgr=(30, 200, 240) if is_warn else (60, 200, 60),
                     display_label=f"Người ~{est_d:.1f} m (Giữ dấu)",
                     sensor_mode="RCS_ASSIST",
+                    angular_vel_deg_s=0.0,
+                ))
+                continue
+
+            # Giữ khoảng cách thật tối đa static_hold_sec (3.0s) khi Radar đang kết nối bình thường
+            # nhưng tạm nghỉ Doppler do người/vật đứng hoàn toàn bất động tại cùng vị trí trên Camera
+            # (không kích hoạt nếu một vật tiền cảnh đang che phía trước và vừa nhận số đo Radar).
+            occluded_by_active_fg = (
+                d_idx in overlap_host_persons
+                and any(
+                    a.detection is not None and int(getattr(a.detection, "class_id", -1)) != 0
+                    for a in associated_objects
+                )
+            )
+            static_mem = None
+            if not radar_stale and static_hold_sec > 0.0 and not radar_det_skewed and not occluded_by_active_fg:
+                det_tid = int(getattr(det, "track_id", -1))
+                cands = []
+                if det_tid >= 0 and det_tid in self._static_hold_memory:
+                    cands.append(self._static_hold_memory[det_tid])
+                else:
+                    cands.extend(self._static_hold_memory.values())
+                for cand in cands:
+                    if int(cand["radar_id"]) in used_radar_ids:
+                        continue
+                    if (now - float(cand["ts"])) > static_hold_sec:
+                        continue
+                    if int(cand["class_id"]) != int(getattr(det, "class_id", -1)):
+                        continue
+                    if math.hypot(det.cx - cand["cx"], det.cy - cand["cy"]) <= 28.0:
+                        w_diff = abs(det.width - cand["w"]) / max(1.0, cand["w"])
+                        h_diff = abs(det.height - cand["h"]) / max(1.0, cand["h"])
+                        if w_diff <= 0.18 and h_diff <= 0.18:
+                            static_mem = cand
+                            used_radar_ids.add(int(cand["radar_id"]))
+                            break
+
+            if static_mem is not None:
+                held_rad = TrackedTarget(
+                    target_id=int(static_mem["radar_id"]),
+                    x_m=float(static_mem["x_m"]),
+                    y_m=float(static_mem["y_m"]),
+                    speed_kmh=0.0,
+                    valid=True,
+                    closing_speed_mps=0.0,
+                    ttc_sec=None,
+                    age_frames=6,
+                )
+                held_px = project_radar_to_camera_x(
+                    x_m=held_rad.x, y_m=held_rad.y, frame_width=frame_w,
+                    hfov_deg=self.hfov_deg, offset_x_m=self.offset_x_m,
+                    offset_y_m=self.offset_y_m, invert_radar_x=self.invert_radar_x,
+                    yaw_offset_deg=self.yaw_offset_deg,
+                )
+                threat, color = self._evaluate_threat(held_rad, warn_dist_m, warn_ttc_s, danger_dist_m, danger_ttc_s)
+                fused_list.append(FusedObject(
+                    id=held_rad.id,
+                    detection=det,
+                    radar_target=held_rad,
+                    projected_px=held_px,
+                    is_associated=True,
+                    threat_level=threat,
+                    threat_color_bgr=color,
+                    display_label=f"{det.class_name} {held_rad.distance:.1f} m",
+                    sensor_mode="FUSED",
                     angular_vel_deg_s=0.0,
                 ))
             else:
@@ -1066,7 +1016,7 @@ class FusionEngine:
                 diff = abs(px - det.cx)
                 maha_sq = (diff * diff) / (sigma_rad * sigma_rad + sigma_cam * sigma_cam)
                 if (det.x1 - 45 <= px <= det.x2 + 45) and (maha_sq <= 4.5 or diff <= max(0.6 * det.width, 80.0)):
-                    cost_mat[r_idx, d_idx] = maha_sq + 0.002 * diff
+                    cost_mat[r_idx, d_idx] = maha_sq + 0.002 * diff + 0.35 * float(int(getattr(r, "missed_frames", 0) or 0))
 
         matched = _hungarian_assign_fusion(cost_mat, max_valid_cost=1e5)
         matched_r_map = {r_idx: d_idx for r_idx, d_idx in matched}
@@ -1077,14 +1027,16 @@ class FusionEngine:
                 continue
             for mr_idx, md_idx in matched_r_map.items():
                 adet = detections[md_idx]
-                if adet.class_id not in self.VEHICLE_CLASSES:
+                if adet.class_id not in self.VEHICLE_CLASSES and adet.class_id != 0:
                     continue
-                if adet.x1 <= px <= adet.x2:
+                if adet.x1 - 30 <= px <= adet.x2 + 30:
                     arad = radar_targets[mr_idx]
+                    max_dx = 0.65 if adet.class_id in self.VEHICLE_CLASSES else 0.55
+                    max_dy = 0.90 if adet.class_id in self.VEHICLE_CLASSES else 0.75
                     if (
-                        abs(float(r.x) - float(arad.x)) <= 0.65
-                        and abs(float(r.y) - float(arad.y)) <= 0.90
-                        and abs(float(r.speed_kmh) - float(arad.speed_kmh)) <= 4.5
+                        abs(float(r.x) - float(arad.x)) <= max_dx
+                        and abs(float(r.y) - float(arad.y)) <= max_dy
+                        and abs(float(r.speed_kmh) - float(arad.speed_kmh)) <= 5.0
                     ):
                         suppressed.add(r_idx)
                         break

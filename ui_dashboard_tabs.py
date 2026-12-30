@@ -774,10 +774,9 @@ class DashboardTabsMixin:
         perf_layout = QVBoxLayout(grp_perf)
         perf_layout.setContentsMargins(12, 16, 12, 12)
         self.lbl_perf_diag = QLabel(
-            "• Nhận diện bằng mô hình YOLO đã chọn trong cài đặt<br>"
-            "• Độ sâu tương đối hỗ trợ phát hiện vùng vật cản chưa rõ loại<br>"
+            "• Nhận diện bằng mô hình YOLO trên GPU DirectML (tự động dự phòng CPU)<br>"
             "• Thuật toán theo vết: DetectionTracker (Kalman Filter + Hungarian Algorithm)<br>"
-            "• Ghép cặp Radar–Camera: Chiếu phối cảnh lỗ kim + Mahalanobis + Hungarian 1-1 + Vật cản Radar độc lập"
+            "• Ghép cặp Radar–Camera: Chiếu phối cảnh lỗ kim + Mahalanobis + Hungarian 1-1 + Giữ khoảng cách vật đứng yên"
         )
         self.lbl_perf_diag.setStyleSheet("color: #CBD5E1; font-size: 12px; line-height: 1.6;")
         perf_layout.addWidget(self.lbl_perf_diag)
@@ -958,7 +957,7 @@ class DashboardTabsMixin:
         self.check_cfg_static = QCheckBox("Giữ mục tiêu đứng yên (bỏ qua bộ lọc nền radar)")
         self.check_cfg_static.setChecked(bool(cfg_obs.get("keep_static_targets", True)))
         self.check_cfg_static.setToolTip(
-            "Giữ cả người đứng yên. Bật nhận diện mở rộng và độ sâu để tìm thêm vật chưa rõ loại.")
+            "Giữ cả người và vật cản đứng yên (không đưa vào nền tĩnh).")
         obs_layout.addWidget(self.check_cfg_static)
 
         self.check_cfg_radar_only_obs = QCheckBox(
@@ -966,12 +965,6 @@ class DashboardTabsMixin:
         )
         self.check_cfg_radar_only_obs.setChecked(bool(cfg_obs.get("show_radar_only_obstacles", False)))
         obs_layout.addWidget(self.check_cfg_radar_only_obs)
-
-        self.check_cfg_depth = QCheckBox(
-            "Dùng Depth Anything V2 phân biệt vật trước – vật sau (chỉ xếp thứ tự gần–xa, không bịa số mét)"
-        )
-        self.check_cfg_depth.setChecked(bool(cfg_obs.get("depth_enabled", True)))
-        obs_layout.addWidget(self.check_cfg_depth)
 
         self.check_cfg_voice = QCheckBox(
             "Phát giọng nói tiếng Việt cảnh báo chỉ hướng (bên Trái / phía Trước / bên Phải) khi có nguy cơ va chạm"

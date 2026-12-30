@@ -1,5 +1,4 @@
 {
-    "keep_static_targets": true,
     "com_port": "COM5",
     "baudrate": 256000,
     "camera_source": 1,
@@ -35,11 +34,11 @@
     "detector_conf_threshold": 0.5,
     "detector_iou_threshold": 0.45,
     "detect_all_obstacles": true,
+    "keep_static_targets": true,
+    "auto_background_enabled": false,
     "show_radar_only_obstacles": false,
     "use_gpu": true,
     "gpu_device_id": 0,
-    "depth_enabled": true,
-    "depth_model_path": "models/depth_anything_v2_small_fp16.onnx",
     "voice_alert_enabled": true,
     "auth_pbkdf2_iterations": 600000,
     "max_failed_logins": 5,
@@ -52,7 +51,6 @@
     "mysql_database": "traffic_radar_db",
     "debug_radar_speed": false,
     "debug_radar_mode": false,
-    "auto_background_enabled": false,
     "remembered_username": "admin",
     "remembered_password": "admin123",
     "remember_login": true

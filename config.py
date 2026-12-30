@@ -145,8 +145,6 @@ DEFAULT_CONFIG = {
     "show_radar_only_obstacles": False,
     "use_gpu": True,
     "gpu_device_id": 0,
-    "depth_enabled": True,
-    "depth_model_path": "models/depth_anything_v2_small_fp16.onnx",
     "voice_alert_enabled": True,
 
     # Bảo mật và Người dùng (Giai đoạn 7 - chuẩn OWASP PBKDF2)
